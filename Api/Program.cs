@@ -1,0 +1,1348 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Mail;
+using System.Security.Cryptography;
+using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Gabiru.Api.Data;
+using Gabiru.Api.Models;
+using Gabiru.Api.Services;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.AspNetCore.StaticFiles;
+using MongoDB.Driver;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Logging.ClearProviders();
+builder.Logging.AddSimpleConsole(options => options.TimestampFormat = "yyyy-MM-dd HH:mm:ss ");
+
+var legacyDataDirectory = Path.Combine(builder.Environment.ContentRootPath, "App_Data");
+var isAzureAppService = !string.IsNullOrWhiteSpace(
+    Environment.GetEnvironmentVariable("WEBSITE_SITE_NAME"));
+var dataDirectory = PersistentDataStorage.ResolveDataDirectory(
+    builder.Environment.ContentRootPath,
+    builder.Configuration["Storage:DataPath"],
+    Environment.GetEnvironmentVariable("HOME"),
+    isAzureAppService);
+var migratedDataFiles = PersistentDataStorage.CopyMissingFiles(
+    legacyDataDirectory,
+    dataDirectory);
+var uploadsDirectory = Path.Combine(dataDirectory, "uploads");
+var updatesDirectory = Path.Combine(dataDirectory, "updates");
+Directory.CreateDirectory(dataDirectory);
+Directory.CreateDirectory(uploadsDirectory);
+Directory.CreateDirectory(updatesDirectory);
+
+builder.Services.Configure<FormOptions>(options =>
+{
+    options.MultipartBodyLengthLimit = 200L * 1024 * 1024;
+});
+builder.Services.Configure<Microsoft.AspNetCore.Builder.IISServerOptions>(options =>
+{
+    options.MaxRequestBodySize = 200L * 1024 * 1024;
+});
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Limits.MaxRequestBodySize = 200L * 1024 * 1024;
+});
+
+builder.Services.ConfigureHttpJsonOptions(options =>
+{
+    options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+    options.SerializerOptions.PropertyNameCaseInsensitive = true;
+});
+builder.Services.AddSingleton<MongoDbContext>();
+builder.Services.AddScoped<AuthService>();
+builder.Services.AddScoped<EntityService>();
+builder.Services.AddScoped<StoreResetService>();
+builder.Services.AddSingleton<EmailService>();
+builder.Services.AddSingleton<RuntimeMetricsService>();
+builder.Services.AddSingleton<OfflineLicenseService>();
+builder.Services.AddSingleton<AzureManagementService>();
+builder.Services.AddHttpClient();
+
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
+    ?? ["http://localhost:5173", "http://127.0.0.1:5173"];
+builder.Services.AddCors(options => options.AddPolicy("frontend", policy =>
+    policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod()));
+
+var app = builder.Build();
+if (migratedDataFiles > 0)
+{
+    app.Logger.LogInformation(
+        "{FileCount} arquivo(s) foram migrados para o armazenamento persistente.",
+        migratedDataFiles);
+}
+app.Logger.LogInformation(
+    "Armazenamento de arquivos inicializado em modo {StorageMode}.",
+    isAzureAppService || !string.IsNullOrWhiteSpace(builder.Configuration["Storage:DataPath"])
+        ? "persistente"
+        : "local");
+
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next();
+    }
+    catch (UnauthorizedAccessException exception)
+    {
+        await WriteErrorAsync(context, StatusCodes.Status403Forbidden, exception.Message);
+    }
+    catch (InvalidOperationException exception)
+    {
+        await WriteErrorAsync(context, StatusCodes.Status400BadRequest, exception.Message);
+    }
+    catch (EntityConflictException exception)
+    {
+        await WriteJsonErrorAsync(
+            context,
+            StatusCodes.Status409Conflict,
+            exception.Message,
+            new JsonObject { ["record"] = exception.CurrentRecord.DeepClone() });
+    }
+    catch (JsonException exception)
+    {
+        await WriteErrorAsync(context, StatusCodes.Status400BadRequest, exception.Message);
+    }
+    catch (MongoWriteException exception) when (exception.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+    {
+        await WriteErrorAsync(context, StatusCodes.Status409Conflict, "Já existe um registro com esses dados únicos.");
+    }
+    catch (MongoException exception)
+    {
+        app.Logger.LogError(exception, "Falha de acesso ao MongoDB em {Method} {Path}", context.Request.Method, context.Request.Path);
+        await WriteErrorAsync(context, StatusCodes.Status503ServiceUnavailable, "O banco de dados está temporariamente indisponível.");
+    }
+    catch (Exception exception)
+    {
+        app.Logger.LogError(exception, "Erro não tratado na requisição {Method} {Path}", context.Request.Method, context.Request.Path);
+        await WriteErrorAsync(context, StatusCodes.Status500InternalServerError, "Ocorreu um erro interno.");
+    }
+});
+
+app.Use(async (context, next) =>
+{
+    var metrics = context.RequestServices.GetRequiredService<RuntimeMetricsService>();
+    using var request = metrics.BeginRequest();
+    try
+    {
+        await next();
+        request.Complete(context.Response.StatusCode);
+    }
+    catch
+    {
+        request.Fail();
+        throw;
+    }
+});
+
+app.UseCors("frontend");
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new PhysicalFileProvider(uploadsDirectory),
+    RequestPath = "/uploads"
+});
+var apkContentTypeProvider = new FileExtensionContentTypeProvider();
+apkContentTypeProvider.Mappings[".apk"] = "application/vnd.android.package-archive";
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new PhysicalFileProvider(updatesDirectory),
+    RequestPath = "/downloads",
+    ContentTypeProvider = apkContentTypeProvider
+});
+
+await using (var scope = app.Services.CreateAsyncScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<MongoDbContext>();
+    await db.InitializeAsync();
+}
+
+app.MapGet("/api/health", () => Results.Ok(new { status = "ok", service = "Gabiru.Api" }));
+
+app.MapGet("/api/app/version", async (
+    HttpContext context,
+    MongoDbContext db,
+    CancellationToken cancellationToken) =>
+{
+    var records = await db.EntityRecords
+        .Find(x => x.EntityName == "AppVersion" && x.DeletedAt == null)
+        .ToListAsync(cancellationToken);
+    var current = records
+        .Where(record => AppVersionData(record)["active"]?.GetValue<bool?>() == true)
+        .OrderByDescending(record => AppVersionCode(record))
+        .FirstOrDefault();
+    return current is null ? Results.NoContent() : Results.Json(PublicAppVersion(current, context));
+});
+
+app.MapGet("/api/app/versions", async (
+    HttpContext context,
+    AuthService authService,
+    MongoDbContext db,
+    CancellationToken cancellationToken) =>
+{
+    var user = await authService.GetCurrentUserAsync(context, cancellationToken);
+    if (user is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    if (!user.DonoDoSaas) return Error(StatusCodes.Status403Forbidden, "Apenas o dono do SaaS pode gerenciar versões.");
+    var records = await db.EntityRecords
+        .Find(x => x.EntityName == "AppVersion" && x.DeletedAt == null)
+        .ToListAsync(cancellationToken);
+    return Results.Json(records
+        .OrderByDescending(AppVersionCode)
+        .Select(record => PublicAppVersion(record, context)));
+});
+
+app.MapPost("/api/app/versions/publish", async (
+    HttpContext context,
+    AuthService authService,
+    EntityService entityService,
+    MongoDbContext db,
+    CancellationToken cancellationToken) =>
+{
+    var user = await authService.GetCurrentUserAsync(context, cancellationToken);
+    if (user is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    if (!user.DonoDoSaas) return Error(StatusCodes.Status403Forbidden, "Apenas o dono do SaaS pode publicar versões.");
+    if (!context.Request.HasFormContentType)
+        return Error(StatusCodes.Status400BadRequest, "Envie o APK e os dados da versão como formulário.");
+
+    var form = await context.Request.ReadFormAsync(cancellationToken);
+    var apk = form.Files.GetFile("apk");
+    var versionName = form["versionName"].ToString().Trim();
+    if (apk is null || apk.Length == 0) return Error(StatusCodes.Status400BadRequest, "Arquivo APK ausente.");
+    if (apk.Length > 200L * 1024 * 1024) return Error(StatusCodes.Status413PayloadTooLarge, "O APK excede 200 MB.");
+    if (!Regex.IsMatch(versionName, @"^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?$"))
+        return Error(StatusCodes.Status400BadRequest, "Informe a versão no formato 1.2.3.");
+    if (!int.TryParse(form["versionCode"], out var versionCode) || versionCode <= 0)
+        return Error(StatusCodes.Status400BadRequest, "versionCode deve ser um número inteiro positivo.");
+    var minimumVersionCode = int.TryParse(form["minimumVersionCode"], out var minimum) ? minimum : 0;
+    var mandatory = bool.TryParse(form["mandatory"], out var mandatoryValue) && mandatoryValue;
+    var level = form["level"].ToString().Trim().ToLowerInvariant();
+    if (level is not ("optional" or "recommended" or "mandatory"))
+        level = mandatory ? "mandatory" : "optional";
+
+    var safeVersion = Regex.Replace(versionName, "[^a-zA-Z0-9._-]", "_");
+    var storedName = $"GabiruSystem-v{safeVersion}.apk";
+    var targetPath = Path.Combine(updatesDirectory, storedName);
+    var temporaryPath = $"{targetPath}.{Guid.NewGuid():N}.tmp";
+    byte[] hash;
+    await using (var source = apk.OpenReadStream())
+    await using (var target = File.Create(temporaryPath))
+    {
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[81920];
+        int read;
+        while ((read = await source.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+            sha.AppendData(buffer, 0, read);
+        }
+        hash = sha.GetHashAndReset();
+    }
+    File.Move(temporaryPath, targetPath, overwrite: true);
+
+    var existing = await db.EntityRecords
+        .Find(x => x.EntityName == "AppVersion" && x.DeletedAt == null)
+        .ToListAsync(cancellationToken);
+    foreach (var record in existing.Where(record => AppVersionData(record)["active"]?.GetValue<bool?>() == true))
+    {
+        var data = AppVersionData(record);
+        data["active"] = false;
+        record.DataJson = data.ToJsonString();
+        record.UpdatedDate = DateTime.UtcNow;
+        record.Version++;
+        await db.EntityRecords.ReplaceOneAsync(x => x.Id == record.Id, record, cancellationToken: cancellationToken);
+    }
+
+    JsonArray notes;
+    var releaseNotes = form["releaseNotes"].ToString();
+    try
+    {
+        notes = JsonNode.Parse(releaseNotes) as JsonArray ?? [];
+    }
+    catch (JsonException)
+    {
+        notes = new JsonArray(releaseNotes
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(line => JsonValue.Create(line))
+            .ToArray());
+    }
+    var created = await entityService.CreateAsync("AppVersion", new JsonObject
+    {
+        ["version_name"] = versionName,
+        ["version_code"] = versionCode,
+        ["minimum_version_code"] = Math.Max(0, minimumVersionCode),
+        ["mandatory"] = mandatory || level == "mandatory",
+        ["level"] = level,
+        ["apk_url"] = $"/downloads/{storedName}",
+        ["file_size"] = apk.Length,
+        ["sha256"] = Convert.ToHexString(hash).ToLowerInvariant(),
+        ["release_notes"] = notes,
+        ["published_at"] = DateTime.UtcNow.ToString("O"),
+        ["active"] = true
+    }, user, cancellationToken);
+    var createdRecord = await db.EntityRecords
+        .Find(x => x.EntityName == "AppVersion" && x.Id == created["id"]!.ToString())
+        .FirstAsync(cancellationToken);
+    return Results.Json(PublicAppVersion(createdRecord, context), statusCode: StatusCodes.Status201Created);
+}).DisableAntiforgery();
+
+app.MapGet("/api/system/usage", async (
+    HttpContext context,
+    AuthService authService,
+    RuntimeMetricsService metrics,
+    AzureManagementService azureManagement,
+    IHostEnvironment environment,
+    IConfiguration configuration,
+    CancellationToken cancellationToken) =>
+{
+    var user = await authService.GetCurrentUserAsync(context, cancellationToken);
+    if (user is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    if (!user.DonoDoSaas) return Error(StatusCodes.Status403Forbidden, "Apenas o dono do SaaS pode consultar o consumo dos serviços.");
+
+    var process = Process.GetCurrentProcess();
+    var sku = Environment.GetEnvironmentVariable("WEBSITE_SKU") ?? "Local";
+    var storageRoot = Environment.GetEnvironmentVariable("HOME") ?? environment.ContentRootPath;
+    var storage = MeasureDirectory(storageRoot);
+    var uploads = MeasureDirectory(uploadsDirectory);
+    var storageLimitBytes = ResolveStorageLimitBytes(sku, configuration);
+    var memoryLimitBytes = ResolveMemoryLimitBytes(sku);
+    var instanceId = Environment.GetEnvironmentVariable("WEBSITE_INSTANCE_ID");
+
+    var officialAzure = await azureManagement.GetUsageAsync(cancellationToken);
+    return Results.Ok(new
+    {
+        captured_at = DateTimeOffset.UtcNow,
+        azure = new
+        {
+            is_azure = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WEBSITE_SITE_NAME")),
+            site_name = Environment.GetEnvironmentVariable("WEBSITE_SITE_NAME") ?? "Ambiente local",
+            plan = sku,
+            region = Environment.GetEnvironmentVariable("REGION_NAME") ?? "Local",
+            operating_system = OperatingSystem.IsWindows() ? "Windows" : "Linux",
+            instance_id = string.IsNullOrWhiteSpace(instanceId) ? null : instanceId[..Math.Min(8, instanceId.Length)]
+        },
+        storage = new
+        {
+            used_bytes = storage.Bytes,
+            limit_bytes = storageLimitBytes,
+            usage_percent = Percentage(storage.Bytes, storageLimitBytes),
+            file_count = storage.Files,
+            uploads_bytes = uploads.Bytes,
+            uploads_file_count = uploads.Files
+        },
+        runtime = new
+        {
+            memory_bytes = process.WorkingSet64,
+            memory_limit_bytes = memoryLimitBytes,
+            memory_usage_percent = Percentage(process.WorkingSet64, memoryLimitBytes),
+            cpu_seconds = process.TotalProcessorTime.TotalSeconds,
+            uptime_seconds = Math.Max(0, (DateTimeOffset.UtcNow - metrics.StartedAt).TotalSeconds),
+            processor_count = Environment.ProcessorCount,
+            request_count = metrics.RequestCount,
+            active_requests = metrics.ActiveRequestCount,
+            server_error_count = metrics.ServerErrorCount,
+            average_request_ms = Math.Round(metrics.AverageRequestMilliseconds, 1)
+        },
+        official = officialAzure
+    });
+});
+
+app.MapPost("/api/store/format", async (
+    StoreFormatRequest request,
+    HttpContext context,
+    AuthService authService,
+    StoreResetService storeResetService,
+    MongoDbContext db,
+    CancellationToken cancellationToken) =>
+{
+    var user = await authService.GetCurrentUserAsync(context, cancellationToken);
+    if (user is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    if (!string.Equals(request.Confirmation, "FORMATAR", StringComparison.Ordinal))
+        return Error(StatusCodes.Status422UnprocessableEntity, "Digite FORMATAR para confirmar a exclusão definitiva.");
+    if (string.IsNullOrWhiteSpace(request.CompanyId) ||
+        !string.Equals(request.CompanyId, user.CompanyId, StringComparison.Ordinal))
+    {
+        return Error(StatusCodes.Status403Forbidden, "A loja informada não pertence ao usuário autenticado.");
+    }
+
+    var result = await storeResetService.FormatAsync(
+        request.CompanyId,
+        user,
+        context.Request.Host.Host,
+        uploadsDirectory,
+        cancellationToken);
+    if (result is null)
+        return Error(StatusCodes.Status404NotFound, "Loja não encontrada.");
+
+    var refreshedUser = await db.Users
+        .Find(x => x.Id == user.Id)
+        .FirstAsync(cancellationToken);
+    app.Logger.LogWarning(
+        "A loja {CompanyId} foi formatada pelo usuário {UserId}: {DeletedRecords} registros e {DeletedFiles} arquivos removidos.",
+        result.CompanyId,
+        user.Id,
+        result.DeletedRecords,
+        result.DeletedFiles);
+    return Results.Ok(new
+    {
+        success = true,
+        result.CompanyId,
+        result.DeletedRecords,
+        result.DetachedUsers,
+        result.DeletedFiles,
+        result.SharedFiles,
+        result.FailedFiles,
+        result.DeletedRemoteFolders,
+        result.FailedRemoteFolders,
+        user = AuthService.ToResponse(refreshedUser)
+    });
+});
+
+app.MapDelete("/api/saas/companies/{companyId}", async (
+    string companyId,
+    HttpContext context,
+    AuthService authService,
+    StoreResetService storeResetService,
+    CancellationToken cancellationToken) =>
+{
+    var user = await authService.GetCurrentUserAsync(context, cancellationToken);
+    if (user is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    var result = await storeResetService.DeleteCompanyAsync(
+        companyId,
+        user,
+        context.Request.Host.Host,
+        uploadsDirectory,
+        cancellationToken);
+    if (result is null)
+        return Error(StatusCodes.Status404NotFound, "Empresa não encontrada.");
+
+    app.Logger.LogWarning(
+        "A empresa {CompanyId} foi excluída definitivamente pelo dono do SaaS {UserId}: {DeletedRecords} registros, {DeletedUsers} usuários e {DeletedFiles} arquivos removidos.",
+        result.CompanyId,
+        user.Id,
+        result.DeletedRecords,
+        result.DeletedUsers,
+        result.DeletedFiles);
+    return Results.Ok(result);
+});
+
+var auth = app.MapGroup("/api/auth");
+
+auth.MapPost("/register", async (
+    RegisterRequest request,
+    HttpContext context,
+    MongoDbContext db,
+    StoreResetService storeResetService,
+    EmailService emailService,
+    IHostEnvironment environment,
+    CancellationToken cancellationToken) =>
+{
+    var email = NormalizeEmail(request.Email);
+    if (!IsValidEmail(email)) return Error(StatusCodes.Status400BadRequest, "Informe um e-mail válido.");
+    if (request.Password?.Length < 8) return Error(StatusCodes.Status422UnprocessableEntity, "A senha deve ter pelo menos 8 caracteres.");
+
+    var existing = await db.Users.Find(x => x.Email == email).FirstOrDefaultAsync(cancellationToken);
+    if (existing is not null)
+    {
+        var legacyCompanyRemoved = await storeResetService
+            .TryCleanupLegacyDeletedCompanyForEmailAsync(
+                email,
+                context.Request.Host.Host,
+                uploadsDirectory,
+                cancellationToken);
+        if (legacyCompanyRemoved)
+            existing = await db.Users.Find(x => x.Email == email).FirstOrDefaultAsync(cancellationToken);
+    }
+    if (existing is not null)
+        return Error(StatusCodes.Status409Conflict, existing.IsVerified ? "Este e-mail já está cadastrado." : "Este e-mail aguarda verificação.");
+
+    var isFirstUser = await db.Users.CountDocumentsAsync(
+        Builders<AppUser>.Filter.Empty,
+        cancellationToken: cancellationToken) == 0;
+    var (passwordHash, passwordSalt) = AuthService.HashPassword(request.Password!);
+    var user = new AppUser
+    {
+        Email = email,
+        PasswordHash = passwordHash,
+        PasswordSalt = passwordSalt,
+        Role = isFirstUser ? "admin" : "user",
+        DonoDoSaas = isFirstUser
+    };
+    var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+    await db.Users.InsertOneAsync(user, cancellationToken: cancellationToken);
+    await db.VerificationCodes.InsertOneAsync(new VerificationCode
+    {
+        UserId = user.Id,
+        CodeHash = AuthService.HashToken(code),
+        ExpiresAt = DateTime.UtcNow.AddMinutes(15)
+    }, cancellationToken: cancellationToken);
+
+    var delivered = await emailService.SendVerificationCodeAsync(email, code, cancellationToken);
+    if (!delivered && !environment.IsDevelopment())
+        return Error(StatusCodes.Status503ServiceUnavailable, "O serviço de e-mail não está configurado.");
+
+    var response = new JsonObject { ["verification_required"] = true };
+    if (!delivered && environment.IsDevelopment()) response["dev_otp"] = code;
+    return Results.Json(response, statusCode: StatusCodes.Status201Created);
+});
+
+auth.MapPost("/verify-otp", async (
+    VerifyOtpRequest request,
+    MongoDbContext db,
+    AuthService authService,
+    CancellationToken cancellationToken) =>
+{
+    var email = NormalizeEmail(request.Email);
+    var user = await db.Users.Find(x => x.Email == email).FirstOrDefaultAsync(cancellationToken);
+    if (user is null) return Error(StatusCodes.Status400BadRequest, "Código inválido ou expirado.");
+
+    var otpCode = NormalizeOtpCode(request.OtpCode);
+    if (otpCode.Length != 6)
+        return Error(StatusCodes.Status400BadRequest, "Código inválido ou expirado.");
+
+    var now = DateTime.UtcNow;
+    var codeHash = AuthService.HashToken(otpCode);
+    var verification = await db.VerificationCodes.FindOneAndUpdateAsync(
+        x => x.UserId == user.Id &&
+             x.CodeHash == codeHash &&
+             x.UsedAt == null &&
+             x.ExpiresAt > now,
+        Builders<VerificationCode>.Update.Set(x => x.UsedAt, now),
+        new FindOneAndUpdateOptions<VerificationCode>
+        {
+            ReturnDocument = ReturnDocument.After
+        },
+        cancellationToken);
+    if (verification is null)
+        return Error(StatusCodes.Status400BadRequest, "Código inválido ou expirado.");
+
+    user.IsVerified = true;
+    user.UpdatedDate = now;
+    await db.Users.ReplaceOneAsync(x => x.Id == user.Id, user, cancellationToken: cancellationToken);
+    await db.VerificationCodes.UpdateManyAsync(
+        x => x.UserId == user.Id && x.UsedAt == null,
+        Builders<VerificationCode>.Update.Set(x => x.UsedAt, now),
+        cancellationToken: cancellationToken);
+    var session = await authService.CreateSessionAsync(user, cancellationToken);
+    return Results.Json(new JsonObject
+    {
+        ["access_token"] = session.Token,
+        ["expires_at"] = session.ExpiresAt.ToString("O"),
+        ["user"] = AuthService.ToResponse(user)
+    });
+});
+
+auth.MapPost("/resend-otp", async (
+    EmailRequest request,
+    MongoDbContext db,
+    EmailService emailService,
+    IHostEnvironment environment,
+    CancellationToken cancellationToken) =>
+{
+    var email = NormalizeEmail(request.Email);
+    var user = await db.Users.Find(x => x.Email == email).FirstOrDefaultAsync(cancellationToken);
+    if (user is null || user.IsVerified) return Results.Ok(new { success = true });
+
+    var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+    await db.VerificationCodes.InsertOneAsync(new VerificationCode
+    {
+        UserId = user.Id,
+        CodeHash = AuthService.HashToken(code),
+        ExpiresAt = DateTime.UtcNow.AddMinutes(15)
+    }, cancellationToken: cancellationToken);
+    var delivered = await emailService.SendVerificationCodeAsync(user.Email, code, cancellationToken);
+    if (!delivered && !environment.IsDevelopment())
+        return Error(StatusCodes.Status503ServiceUnavailable, "Não foi possível enviar o código por e-mail. Tente novamente em alguns instantes.");
+    var response = new JsonObject { ["success"] = true };
+    if (!delivered && environment.IsDevelopment()) response["dev_otp"] = code;
+    return Results.Json(response);
+});
+
+auth.MapPost("/login", async (
+    LoginRequest request,
+    MongoDbContext db,
+    AuthService authService,
+    CancellationToken cancellationToken) =>
+{
+    var email = NormalizeEmail(request.Email);
+    var user = await db.Users.Find(x => x.Email == email).FirstOrDefaultAsync(cancellationToken);
+    if (user is null || !AuthService.VerifyPassword(user, request.Password ?? string.Empty))
+        return Error(StatusCodes.Status401Unauthorized, "E-mail ou senha inválidos.");
+    if (!user.IsVerified) return Error(StatusCodes.Status403Forbidden, "Confirme seu e-mail antes de entrar.");
+    if (user.Disabled) return Error(StatusCodes.Status403Forbidden, "Este usuário está desabilitado.");
+
+    var session = await authService.CreateSessionAsync(user, cancellationToken);
+    return Results.Json(new JsonObject
+    {
+        ["access_token"] = session.Token,
+        ["expires_at"] = session.ExpiresAt.ToString("O"),
+        ["user"] = AuthService.ToResponse(user)
+    });
+});
+
+auth.MapGet("/me", async (
+    HttpContext context,
+    AuthService authService,
+    MongoDbContext db,
+    CancellationToken cancellationToken) =>
+{
+    var user = await authService.GetCurrentUserAsync(context, cancellationToken);
+    if (user is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+
+    if (user.CompanyId is not null && !user.DonoDoSaas)
+    {
+        var company = await db.EntityRecords
+            .Find(x => x.EntityName == "Company" && x.Id == user.CompanyId)
+            .FirstOrDefaultAsync(cancellationToken);
+        var status = company is null ? null : (JsonNode.Parse(company.DataJson) as JsonObject)?["access_status"]?.GetValue<string>();
+        if (status is "blocked" or "suspended") return Error(StatusCodes.Status403Forbidden, "O acesso desta empresa está bloqueado.");
+    }
+
+    return Results.Json(AuthService.ToResponse(user));
+});
+
+auth.MapPatch("/me", async (
+    HttpContext context,
+    JsonObject patch,
+    AuthService authService,
+    EntityService entityService,
+    MongoDbContext db,
+    CancellationToken cancellationToken) =>
+{
+    var current = await authService.GetCurrentUserAsync(context, cancellationToken);
+    if (current is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    var user = await db.Users.Find(x => x.Id == current.Id).FirstAsync(cancellationToken);
+
+    if (patch["full_name"] is JsonValue fullName) user.FullName = fullName.GetValue<string>();
+    if (patch["company_id"] is JsonValue companyValue)
+    {
+        var companyId = companyValue.GetValue<string>();
+        if (!await entityService.UserCanJoinCompanyAsync(companyId, user, cancellationToken))
+            return Error(StatusCodes.Status403Forbidden, "O usuário não pertence a esta empresa.");
+        user.CompanyId = companyId;
+    }
+    user.UpdatedDate = DateTime.UtcNow;
+    await db.Users.ReplaceOneAsync(x => x.Id == user.Id, user, cancellationToken: cancellationToken);
+    return Results.Json(AuthService.ToResponse(user));
+});
+
+auth.MapPost("/logout", async (
+    HttpContext context,
+    AuthService authService,
+    CancellationToken cancellationToken) =>
+{
+    await authService.RevokeCurrentSessionAsync(context, cancellationToken);
+    return Results.Ok(new { success = true });
+});
+
+auth.MapPost("/password/request", async (
+    EmailRequest request,
+    MongoDbContext db,
+    EmailService emailService,
+    IHostEnvironment environment,
+    CancellationToken cancellationToken) =>
+{
+    var email = NormalizeEmail(request.Email);
+    var user = await db.Users.Find(x => x.Email == email).FirstOrDefaultAsync(cancellationToken);
+    if (user is null) return Results.Ok(new { success = true });
+
+    var rawToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48))
+        .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    await db.PasswordResetTokens.InsertOneAsync(new PasswordResetToken
+    {
+        UserId = user.Id,
+        TokenHash = AuthService.HashToken(rawToken),
+        ExpiresAt = DateTime.UtcNow.AddMinutes(30)
+    }, cancellationToken: cancellationToken);
+    var delivered = await emailService.SendPasswordResetAsync(user.Email, rawToken, cancellationToken);
+    var response = new JsonObject { ["success"] = true };
+    if (!delivered && environment.IsDevelopment()) response["dev_reset_token"] = rawToken;
+    return Results.Json(response);
+});
+
+auth.MapPost("/password/reset", async (
+    ResetPasswordRequest request,
+    MongoDbContext db,
+    CancellationToken cancellationToken) =>
+{
+    if (request.NewPassword?.Length < 8)
+        return Error(StatusCodes.Status422UnprocessableEntity, "A senha deve ter pelo menos 8 caracteres.");
+
+    var tokenHash = AuthService.HashToken(request.ResetToken ?? string.Empty);
+    var reset = await db.PasswordResetTokens
+        .Find(x => x.TokenHash == tokenHash && x.UsedAt == null)
+        .FirstOrDefaultAsync(cancellationToken);
+    if (reset is null || reset.ExpiresAt <= DateTime.UtcNow)
+        return Error(StatusCodes.Status400BadRequest, "Token inválido ou expirado.");
+
+    var user = await db.Users.Find(x => x.Id == reset.UserId).FirstAsync(cancellationToken);
+    var (passwordHash, passwordSalt) = AuthService.HashPassword(request.NewPassword!);
+    user.PasswordHash = passwordHash;
+    user.PasswordSalt = passwordSalt;
+    user.UpdatedDate = DateTime.UtcNow;
+    reset.UsedAt = DateTime.UtcNow;
+    await db.Users.ReplaceOneAsync(x => x.Id == user.Id, user, cancellationToken: cancellationToken);
+    await db.PasswordResetTokens.ReplaceOneAsync(x => x.Id == reset.Id, reset, cancellationToken: cancellationToken);
+    await db.Sessions.DeleteManyAsync(x => x.UserId == user.Id, cancellationToken);
+    return Results.Ok(new { success = true });
+});
+
+auth.MapGet("/oauth/google/start", async (
+    string? returnUrl,
+    string? client,
+    HttpContext context,
+    MongoDbContext db,
+    IConfiguration configuration,
+    CancellationToken cancellationToken) =>
+{
+    var clientId = configuration["Authentication:Google:ClientId"];
+    if (string.IsNullOrWhiteSpace(clientId))
+        return Error(StatusCodes.Status501NotImplemented, "O login com Google ainda não foi configurado.");
+
+    var state = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    var safeReturnUrl = SafeFrontendReturnUrl(
+        returnUrl,
+        configuration,
+        string.Equals(client, "android", StringComparison.OrdinalIgnoreCase));
+    await db.OAuthStates.InsertOneAsync(new OAuthState
+    {
+        StateHash = AuthService.HashToken(state),
+        ReturnUrl = safeReturnUrl,
+        ExpiresAt = DateTime.UtcNow.AddMinutes(10)
+    }, cancellationToken: cancellationToken);
+
+    var redirectUri = configuration["Authentication:Google:RedirectUri"]
+        ?? $"{context.Request.Scheme}://{context.Request.Host}/api/auth/oauth/google/callback";
+    var googleUrl = "https://accounts.google.com/o/oauth2/v2/auth?" + BuildQuery(new Dictionary<string, string?>
+    {
+        ["client_id"] = clientId,
+        ["redirect_uri"] = redirectUri,
+        ["response_type"] = "code",
+        ["scope"] = "openid email profile",
+        ["state"] = state,
+        ["prompt"] = "select_account"
+    });
+    return Results.Redirect(googleUrl);
+});
+
+auth.MapGet("/oauth/google/callback", async (
+    string? code,
+    string? state,
+    HttpContext context,
+    MongoDbContext db,
+    AuthService authService,
+    IHttpClientFactory httpClientFactory,
+    IConfiguration configuration,
+    CancellationToken cancellationToken) =>
+{
+    if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(state))
+        return Error(StatusCodes.Status400BadRequest, "Resposta OAuth inválida.");
+
+    var stateHash = AuthService.HashToken(state);
+    var storedState = await db.OAuthStates.Find(x => x.StateHash == stateHash).FirstOrDefaultAsync(cancellationToken);
+    if (storedState is null || storedState.ExpiresAt <= DateTime.UtcNow)
+        return Error(StatusCodes.Status400BadRequest, "Estado OAuth inválido ou expirado.");
+    await db.OAuthStates.DeleteOneAsync(x => x.Id == storedState.Id, cancellationToken);
+
+    var clientId = configuration["Authentication:Google:ClientId"];
+    var clientSecret = configuration["Authentication:Google:ClientSecret"];
+    var redirectUri = configuration["Authentication:Google:RedirectUri"]
+        ?? $"{context.Request.Scheme}://{context.Request.Host}/api/auth/oauth/google/callback";
+    if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
+        return Error(StatusCodes.Status501NotImplemented, "O login com Google ainda não foi configurado.");
+
+    var client = httpClientFactory.CreateClient();
+    using var tokenResponse = await client.PostAsync("https://oauth2.googleapis.com/token", new FormUrlEncodedContent(new Dictionary<string, string>
+    {
+        ["client_id"] = clientId,
+        ["client_secret"] = clientSecret,
+        ["code"] = code,
+        ["redirect_uri"] = redirectUri,
+        ["grant_type"] = "authorization_code"
+    }), cancellationToken);
+    if (!tokenResponse.IsSuccessStatusCode) return Error(StatusCodes.Status502BadGateway, "O Google recusou a autenticação.");
+
+    var tokenJson = JsonNode.Parse(await tokenResponse.Content.ReadAsStringAsync(cancellationToken)) as JsonObject;
+    var googleAccessToken = tokenJson?["access_token"]?.GetValue<string>();
+    if (string.IsNullOrWhiteSpace(googleAccessToken)) return Error(StatusCodes.Status502BadGateway, "O Google não retornou um token válido.");
+
+    using var profileRequest = new HttpRequestMessage(HttpMethod.Get, "https://openidconnect.googleapis.com/v1/userinfo");
+    profileRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", googleAccessToken);
+    using var profileResponse = await client.SendAsync(profileRequest, cancellationToken);
+    if (!profileResponse.IsSuccessStatusCode) return Error(StatusCodes.Status502BadGateway, "Não foi possível obter o perfil do Google.");
+
+    var profile = JsonNode.Parse(await profileResponse.Content.ReadAsStringAsync(cancellationToken)) as JsonObject;
+    var googleSubject = profile?["sub"]?.GetValue<string>();
+    var email = NormalizeEmail(profile?["email"]?.GetValue<string>() ?? string.Empty);
+    if (string.IsNullOrWhiteSpace(googleSubject) || !IsValidEmail(email))
+        return Error(StatusCodes.Status502BadGateway, "O perfil do Google não contém um e-mail válido.");
+
+    var user = await db.Users
+        .Find(x => x.GoogleSubject == googleSubject || x.Email == email)
+        .FirstOrDefaultAsync(cancellationToken);
+    if (user is null)
+    {
+        var isFirstUser = await db.Users.CountDocumentsAsync(
+            Builders<AppUser>.Filter.Empty,
+            cancellationToken: cancellationToken) == 0;
+        user = new AppUser
+        {
+            Email = email,
+            FullName = profile?["name"]?.GetValue<string>(),
+            GoogleSubject = googleSubject,
+            IsVerified = true,
+            Role = isFirstUser ? "admin" : "user",
+            DonoDoSaas = isFirstUser
+        };
+        await db.Users.InsertOneAsync(user, cancellationToken: cancellationToken);
+    }
+    else
+    {
+        if (user.Disabled) return Error(StatusCodes.Status403Forbidden, "Este usuário está desabilitado.");
+        user.GoogleSubject ??= googleSubject;
+        user.FullName ??= profile?["name"]?.GetValue<string>();
+        user.IsVerified = true;
+        user.UpdatedDate = DateTime.UtcNow;
+        await db.Users.ReplaceOneAsync(x => x.Id == user.Id, user, cancellationToken: cancellationToken);
+    }
+    var session = await authService.CreateSessionAsync(user, cancellationToken);
+    return Results.Redirect(AppendQuery(storedState.ReturnUrl, "access_token", session.Token));
+});
+
+app.MapPost("/api/license/offline", async (
+    OfflineLicenseRequest request,
+    HttpContext context,
+    AuthService authService,
+    MongoDbContext db,
+    OfflineLicenseService licenseService,
+    CancellationToken cancellationToken) =>
+{
+    var user = await authService.GetCurrentUserAsync(context, cancellationToken);
+    if (user is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    if (string.IsNullOrWhiteSpace(user.CompanyId))
+        return Error(StatusCodes.Status422UnprocessableEntity, "Conclua o cadastro da empresa.");
+    if (string.IsNullOrWhiteSpace(request.DeviceId))
+        return Error(StatusCodes.Status422UnprocessableEntity, "Identificação do dispositivo ausente.");
+
+    var company = await db.EntityRecords
+        .Find(x => x.EntityName == "Company" && x.Id == user.CompanyId && x.DeletedAt == null)
+        .FirstOrDefaultAsync(cancellationToken);
+    var companyData = company is null ? null : JsonNode.Parse(company.DataJson) as JsonObject;
+    var plan = companyData?["plan_tier"]?.ToString()?.ToLowerInvariant() ?? "free";
+    var allowed = user.DonoDoSaas || plan is "pro" or "premium" or "enterprise";
+    if (!allowed)
+        return Error(StatusCodes.Status403Forbidden, "Modo Local é um recurso disponível em um plano específico.");
+
+    var expiresAt = DateTime.UtcNow.AddDays(30);
+    var token = licenseService.Issue(user.Id, user.CompanyId, request.DeviceId.Trim(), expiresAt);
+    return Results.Ok(new { license = token, expires_at = expiresAt });
+});
+
+var entities = app.MapGroup("/api/entities");
+
+app.MapGet("/api/sync/changes", async (
+    string? since,
+    HttpContext context,
+    AuthService authService,
+    EntityService entityService,
+    CancellationToken cancellationToken) =>
+{
+    var user = await authService.GetCurrentUserAsync(context, cancellationToken);
+    if (user is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    var parsedSince = DateTime.TryParse(since, out var value)
+        ? value.ToUniversalTime()
+        : DateTime.UnixEpoch;
+    var result = await entityService.ChangesAsync(user, parsedSince, cancellationToken);
+    return Results.Json(new JsonObject
+    {
+        ["server_time"] = DateTime.UtcNow.ToString("O"),
+        ["items"] = JsonSerializer.SerializeToNode(result)
+    });
+});
+
+entities.MapGet("/{entity}", async (
+    string entity,
+    string? sort,
+    int? limit,
+    int? skip,
+    HttpContext context,
+    AuthService authService,
+    EntityService entityService,
+    CancellationToken cancellationToken) =>
+{
+    var user = await authService.GetCurrentUserAsync(context, cancellationToken);
+    if (user is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    if (!entityService.TryResolve(entity, out var canonical)) return Error(StatusCodes.Status404NotFound, "Entidade desconhecida.");
+    var result = await entityService.ListAsync(canonical, user, null, sort, limit ?? 500, skip ?? 0, cancellationToken);
+    return Results.Json(result);
+});
+
+entities.MapPost("/{entity}/filter", async (
+    string entity,
+    EntityFilterRequest request,
+    HttpContext context,
+    AuthService authService,
+    EntityService entityService,
+    CancellationToken cancellationToken) =>
+{
+    var user = await authService.GetCurrentUserAsync(context, cancellationToken);
+    if (user is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    if (!entityService.TryResolve(entity, out var canonical)) return Error(StatusCodes.Status404NotFound, "Entidade desconhecida.");
+    var result = await entityService.ListAsync(
+        canonical, user, request.Query, request.Sort, request.Limit ?? 500, request.Skip ?? 0, cancellationToken);
+    return Results.Json(result);
+});
+
+entities.MapGet("/{entity}/{id}", async (
+    string entity,
+    string id,
+    HttpContext context,
+    AuthService authService,
+    EntityService entityService,
+    CancellationToken cancellationToken) =>
+{
+    var user = await authService.GetCurrentUserAsync(context, cancellationToken);
+    if (user is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    if (!entityService.TryResolve(entity, out var canonical)) return Error(StatusCodes.Status404NotFound, "Entidade desconhecida.");
+    var result = await entityService.GetAsync(canonical, id, user, cancellationToken);
+    return result is null ? Error(StatusCodes.Status404NotFound, "Registro não encontrado.") : Results.Json(result);
+});
+
+entities.MapPost("/{entity}", async (
+    string entity,
+    JsonObject body,
+    HttpContext context,
+    AuthService authService,
+    EntityService entityService,
+    CancellationToken cancellationToken) =>
+{
+    var user = await authService.GetCurrentUserAsync(context, cancellationToken);
+    if (user is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    if (!entityService.TryResolve(entity, out var canonical)) return Error(StatusCodes.Status404NotFound, "Entidade desconhecida.");
+    var result = await entityService.CreateAsync(canonical, body, user, cancellationToken);
+    return Results.Json(result, statusCode: StatusCodes.Status201Created);
+});
+
+entities.MapPatch("/{entity}/{id}", async (
+    string entity,
+    string id,
+    JsonObject body,
+    HttpContext context,
+    AuthService authService,
+    EntityService entityService,
+    CancellationToken cancellationToken) =>
+{
+    var user = await authService.GetCurrentUserAsync(context, cancellationToken);
+    if (user is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    if (!entityService.TryResolve(entity, out var canonical)) return Error(StatusCodes.Status404NotFound, "Entidade desconhecida.");
+    var previousProduct = string.Equals(canonical, "Product", StringComparison.Ordinal)
+        ? await entityService.GetAsync(canonical, id, user, cancellationToken)
+        : null;
+    var result = await entityService.UpdateAsync(canonical, id, body, user, cancellationToken);
+    if (result is not null && previousProduct is not null)
+    {
+        var previousImageUrl = previousProduct["image_url"]?.ToString();
+        var currentImageUrl = result["image_url"]?.ToString();
+        if (!string.IsNullOrWhiteSpace(previousImageUrl) &&
+            !string.Equals(previousImageUrl, currentImageUrl, StringComparison.Ordinal))
+        {
+            var imageIsShared = await entityService.FieldValueExistsAsync(
+                "Product",
+                "image_url",
+                previousImageUrl,
+                user,
+                cancellationToken);
+            if (!imageIsShared)
+            {
+                try
+                {
+                    LocalUploadStorage.TryDelete(
+                        previousImageUrl,
+                        context.Request.Host.Host,
+                        uploadsDirectory);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    app.Logger.LogWarning(
+                        exception,
+                        "A imagem anterior do produto {ProductId} não pôde ser removida.",
+                        id);
+                }
+            }
+        }
+    }
+    return result is null ? Error(StatusCodes.Status404NotFound, "Registro não encontrado.") : Results.Json(result);
+});
+
+entities.MapDelete("/{entity}/{id}", async (
+    string entity,
+    string id,
+    HttpContext context,
+    AuthService authService,
+    EntityService entityService,
+    CancellationToken cancellationToken) =>
+{
+    var user = await authService.GetCurrentUserAsync(context, cancellationToken);
+    if (user is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    if (!entityService.TryResolve(entity, out var canonical)) return Error(StatusCodes.Status404NotFound, "Entidade desconhecida.");
+    var product = string.Equals(canonical, "Product", StringComparison.Ordinal)
+        ? await entityService.GetAsync(canonical, id, user, cancellationToken)
+        : null;
+    var deleted = await entityService.DeleteAsync(canonical, id, user, cancellationToken);
+    if (!deleted) return Error(StatusCodes.Status404NotFound, "Registro não encontrado.");
+
+    var imageDeleted = false;
+    var imageUrl = product?["image_url"]?.ToString();
+    if (!string.IsNullOrWhiteSpace(imageUrl))
+    {
+        var imageIsShared = await entityService.FieldValueExistsAsync(
+            "Product",
+            "image_url",
+            imageUrl,
+            user,
+            cancellationToken);
+        if (!imageIsShared)
+        {
+            try
+            {
+                imageDeleted = LocalUploadStorage.TryDelete(
+                    imageUrl,
+                    context.Request.Host.Host,
+                    uploadsDirectory);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                app.Logger.LogWarning(
+                    exception,
+                    "O produto {ProductId} foi excluído, mas sua imagem local não pôde ser removida.",
+                    id);
+            }
+        }
+    }
+
+    return Results.Ok(new { success = true, imageDeleted });
+});
+
+app.MapPost("/api/files", async (
+    HttpContext context,
+    AuthService authService,
+    CancellationToken cancellationToken) =>
+{
+    var user = await authService.GetCurrentUserAsync(context, cancellationToken);
+    if (user is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    if (user.CompanyId is null)
+        return Error(StatusCodes.Status422UnprocessableEntity, "Conclua o cadastro da loja antes de enviar arquivos.");
+    if (!context.Request.HasFormContentType) return Error(StatusCodes.Status400BadRequest, "Envie o arquivo como multipart/form-data.");
+
+    var form = await context.Request.ReadFormAsync(cancellationToken);
+    var file = form.Files.GetFile("file");
+    if (file is null || file.Length == 0) return Error(StatusCodes.Status400BadRequest, "Arquivo ausente.");
+    if (file.Length > 25 * 1024 * 1024) return Error(StatusCodes.Status413PayloadTooLarge, "O arquivo excede o limite de 25 MB.");
+
+    var stored = await SaveUploadedFileAsync(
+        file.FileName,
+        file.OpenReadStream(),
+        uploadsDirectory,
+        cancellationToken,
+        LocalUploadStorage.CompanySubdirectory(user.CompanyId));
+    var url = AbsoluteUploadUrl(context, stored.RelativePath);
+    return Results.Json(new JsonObject { ["file_url"] = url });
+});
+
+app.MapPost("/api/files/delete", async (
+    JsonObject body,
+    HttpContext context,
+    AuthService authService,
+    EntityService entityService,
+    CancellationToken cancellationToken) =>
+{
+    var user = await authService.GetCurrentUserAsync(context, cancellationToken);
+    if (user is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    if (user.CompanyId is null)
+        return Error(StatusCodes.Status422UnprocessableEntity, "Conclua o cadastro da loja antes de remover arquivos.");
+
+    var fileUrl = body["file_url"]?.ToString() ?? string.Empty;
+    if (!LocalUploadStorage.TryResolvePath(
+            fileUrl,
+            context.Request.Host.Host,
+            uploadsDirectory,
+            out var filePath))
+        return Results.Ok(new { success = true, deleted = false });
+
+    var companyDirectory = LocalUploadStorage.CompanyDirectory(user.CompanyId, uploadsDirectory)
+        .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    var comparison = OperatingSystem.IsWindows()
+        ? StringComparison.OrdinalIgnoreCase
+        : StringComparison.Ordinal;
+    if (!filePath.StartsWith(companyDirectory + Path.DirectorySeparatorChar, comparison))
+        return Error(StatusCodes.Status403Forbidden, "O arquivo não pertence à sua loja.");
+
+    var imageIsShared = await entityService.FieldValueExistsAsync(
+        "Product",
+        "image_url",
+        fileUrl,
+        user,
+        cancellationToken);
+    if (imageIsShared)
+        return Results.Ok(new { success = true, deleted = false, inUse = true });
+
+    try
+    {
+        var deleted = File.Exists(filePath);
+        if (deleted) File.Delete(filePath);
+        return Results.Ok(new { success = true, deleted });
+    }
+    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+    {
+        app.Logger.LogWarning(exception, "O arquivo temporário {FilePath} não pôde ser removido.", filePath);
+        return Error(StatusCodes.Status500InternalServerError, "Não foi possível remover o arquivo.");
+    }
+});
+
+app.MapPost("/api/functions/uploadToOneDrive", async (
+    JsonObject body,
+    HttpContext context,
+    AuthService authService,
+    IHttpClientFactory httpClientFactory,
+    IConfiguration configuration,
+    CancellationToken cancellationToken) =>
+{
+    var user = await authService.GetCurrentUserAsync(context, cancellationToken);
+    if (user is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    if (user.CompanyId is null)
+        return Error(StatusCodes.Status422UnprocessableEntity, "Conclua o cadastro da loja antes de enviar arquivos.");
+
+    var fileName = body["fileName"]?.GetValue<string>();
+    var base64 = body["base64"]?.GetValue<string>();
+    var mimeType = body["mimeType"]?.GetValue<string>() ?? "application/octet-stream";
+    if (string.IsNullOrWhiteSpace(fileName) || string.IsNullOrWhiteSpace(base64))
+        return Error(StatusCodes.Status400BadRequest, "fileName e base64 são obrigatórios.");
+
+    byte[] bytes;
+    try { bytes = Convert.FromBase64String(base64); }
+    catch (FormatException) { return Error(StatusCodes.Status400BadRequest, "O conteúdo base64 é inválido."); }
+    if (bytes.Length > 25 * 1024 * 1024) return Error(StatusCodes.Status413PayloadTooLarge, "O arquivo excede o limite de 25 MB.");
+
+    var oneDriveToken = configuration["OneDrive:AccessToken"];
+    if (!string.IsNullOrWhiteSpace(oneDriveToken))
+    {
+        var safeName = SafeFileName(fileName);
+        var uniqueName = $"{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}_{safeName}";
+        var companyFolder = Path.GetFileName(LocalUploadStorage.CompanySubdirectory(user.CompanyId));
+        var requestUrl = $"https://graph.microsoft.com/v1.0/me/drive/root:/GabiruSystem/companies/{companyFolder}/products/{Uri.EscapeDataString(uniqueName)}:/content";
+        using var uploadRequest = new HttpRequestMessage(HttpMethod.Put, requestUrl);
+        uploadRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", oneDriveToken);
+        uploadRequest.Content = new ByteArrayContent(bytes);
+        uploadRequest.Content.Headers.ContentType = MediaTypeHeaderValue.Parse(mimeType);
+        using var uploadResponse = await httpClientFactory.CreateClient().SendAsync(uploadRequest, cancellationToken);
+        if (!uploadResponse.IsSuccessStatusCode)
+            return Error(StatusCodes.Status502BadGateway, $"O OneDrive recusou o upload ({(int)uploadResponse.StatusCode}).");
+
+        var item = JsonNode.Parse(await uploadResponse.Content.ReadAsStringAsync(cancellationToken)) as JsonObject;
+        return Results.Json(new JsonObject
+        {
+            ["url"] = item?["@microsoft.graph.downloadUrl"]?.GetValue<string>(),
+            ["itemId"] = item?["id"]?.GetValue<string>(),
+            ["name"] = item?["name"]?.GetValue<string>()
+        });
+    }
+
+    await using var stream = new MemoryStream(bytes, writable: false);
+    var local = await SaveUploadedFileAsync(
+        fileName,
+        stream,
+        uploadsDirectory,
+        cancellationToken,
+        LocalUploadStorage.CompanySubdirectory(user.CompanyId));
+    return Results.Json(new JsonObject
+    {
+        ["url"] = AbsoluteUploadUrl(context, local.RelativePath),
+        ["itemId"] = local.StoredName,
+        ["name"] = fileName,
+        ["storage"] = "local"
+    });
+});
+
+app.Run();
+
+static IResult Error(int statusCode, string message) =>
+    Results.Json(new { error = message, message }, statusCode: statusCode);
+
+static async Task WriteErrorAsync(HttpContext context, int statusCode, string message)
+{
+    if (context.Response.HasStarted) return;
+    context.Response.StatusCode = statusCode;
+    context.Response.ContentType = "application/json; charset=utf-8";
+    await context.Response.WriteAsJsonAsync(new { error = message, message });
+}
+
+static async Task WriteJsonErrorAsync(
+    HttpContext context,
+    int statusCode,
+    string message,
+    JsonObject details)
+{
+    if (context.Response.HasStarted) return;
+    details["error"] = message;
+    details["message"] = message;
+    context.Response.StatusCode = statusCode;
+    context.Response.ContentType = "application/json; charset=utf-8";
+    await context.Response.WriteAsJsonAsync(details);
+}
+
+static string NormalizeEmail(string? email) => (email ?? string.Empty).Trim().ToLowerInvariant();
+
+static string NormalizeOtpCode(string? code) =>
+    string.Concat((code ?? string.Empty).Where(character => character is >= '0' and <= '9'));
+
+static bool IsValidEmail(string email)
+{
+    try { return new MailAddress(email).Address == email; }
+    catch (FormatException) { return false; }
+}
+
+static string BuildQuery(IReadOnlyDictionary<string, string?> values) =>
+    string.Join("&", values.Where(x => x.Value is not null)
+        .Select(x => $"{Uri.EscapeDataString(x.Key)}={Uri.EscapeDataString(x.Value!)}"));
+
+static string SafeFrontendReturnUrl(string? requestedUrl, IConfiguration configuration, bool androidClient = false)
+{
+    const string androidOAuthCallback = "gabirusystem://oauth/callback";
+    if (androidClient) return androidOAuthCallback;
+    var frontendBaseUrl = configuration["Frontend:BaseUrl"]?.TrimEnd('/') ?? "http://localhost:5173";
+    var frontendUri = new Uri(frontendBaseUrl);
+    if (string.IsNullOrWhiteSpace(requestedUrl)) return $"{frontendBaseUrl}/dashboard";
+
+    if (string.Equals(requestedUrl, androidOAuthCallback, StringComparison.OrdinalIgnoreCase))
+        return androidOAuthCallback;
+
+    if (Uri.TryCreate(requestedUrl, UriKind.Relative, out var relative) && requestedUrl.StartsWith('/') && !requestedUrl.StartsWith("//"))
+        return new Uri(frontendUri, relative).ToString();
+    if (Uri.TryCreate(requestedUrl, UriKind.Absolute, out var absolute) && absolute.GetLeftPart(UriPartial.Authority) == frontendUri.GetLeftPart(UriPartial.Authority))
+        return absolute.ToString();
+    return $"{frontendBaseUrl}/dashboard";
+}
+
+static string AppendQuery(string url, string key, string value)
+{
+    var fragmentIndex = url.IndexOf('#');
+    var fragment = fragmentIndex >= 0 ? url[fragmentIndex..] : string.Empty;
+    var baseUrl = fragmentIndex >= 0 ? url[..fragmentIndex] : url;
+    var separator = baseUrl.Contains('?') ? "&" : "?";
+    return $"{baseUrl}{separator}{Uri.EscapeDataString(key)}={Uri.EscapeDataString(value)}{fragment}";
+}
+
+static (long Bytes, long Files) MeasureDirectory(string path)
+{
+    if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path)) return (0, 0);
+
+    long bytes = 0;
+    long files = 0;
+    var options = new EnumerationOptions
+    {
+        RecurseSubdirectories = true,
+        IgnoreInaccessible = true,
+        ReturnSpecialDirectories = false,
+        AttributesToSkip = FileAttributes.ReparsePoint
+    };
+    try
+    {
+        foreach (var filePath in Directory.EnumerateFiles(path, "*", options))
+        {
+            try
+            {
+                bytes += new FileInfo(filePath).Length;
+                files++;
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+    catch (IOException) { }
+    catch (UnauthorizedAccessException) { }
+    return (bytes, files);
+}
+
+static long? ResolveStorageLimitBytes(string sku, IConfiguration configuration)
+{
+    var configured = configuration.GetValue<long?>("Azure:StorageLimitBytes");
+    if (configured is > 0) return configured;
+    return sku.Equals("Free", StringComparison.OrdinalIgnoreCase) || sku.Equals("F1", StringComparison.OrdinalIgnoreCase)
+        ? 1L * 1024 * 1024 * 1024
+        : null;
+}
+
+static long? ResolveMemoryLimitBytes(string sku)
+{
+    if (long.TryParse(Environment.GetEnvironmentVariable("WEBSITE_MEMORY_LIMIT_MB"), out var memoryMb) && memoryMb > 0)
+        return memoryMb * 1024 * 1024;
+    return sku.Equals("Free", StringComparison.OrdinalIgnoreCase) || sku.Equals("F1", StringComparison.OrdinalIgnoreCase)
+        ? 1L * 1024 * 1024 * 1024
+        : null;
+}
+
+static double? Percentage(long used, long? limit) =>
+    limit is > 0 ? Math.Round(Math.Clamp((double)used / limit.Value * 100, 0, 100), 1) : null;
+
+static string SafeFileName(string fileName)
+{
+    var name = Path.GetFileName(fileName);
+    name = Regex.Replace(name, "[^a-zA-Z0-9._-]", "_");
+    return string.IsNullOrWhiteSpace(name) ? "arquivo.bin" : name;
+}
+
+static async Task<(string StoredName, string RelativePath)> SaveUploadedFileAsync(
+    string fileName,
+    Stream source,
+    string uploadsDirectory,
+    CancellationToken cancellationToken,
+    string? subdirectory = null)
+{
+    var safeName = SafeFileName(fileName);
+    var storedName = $"{Guid.NewGuid():N}_{safeName}";
+    var targetDirectory = string.IsNullOrWhiteSpace(subdirectory)
+        ? uploadsDirectory
+        : Path.Combine(uploadsDirectory, subdirectory);
+    Directory.CreateDirectory(targetDirectory);
+    var targetPath = Path.Combine(targetDirectory, storedName);
+    await using var target = File.Create(targetPath);
+    await source.CopyToAsync(target, cancellationToken);
+    var relative = string.IsNullOrWhiteSpace(subdirectory) ? storedName : $"{subdirectory}/{storedName}";
+    return (storedName, relative);
+}
+
+static string AbsoluteUploadUrl(HttpContext context, string relativePath) =>
+    $"{context.Request.Scheme}://{context.Request.Host}/uploads/{relativePath.Replace('\\', '/')}";
+
+static JsonObject AppVersionData(EntityRecord record) =>
+    JsonNode.Parse(record.DataJson) as JsonObject ?? new JsonObject();
+
+static int AppVersionCode(EntityRecord record) =>
+    int.TryParse(AppVersionData(record)["version_code"]?.ToString(), out var value) ? value : 0;
+
+static JsonObject PublicAppVersion(EntityRecord record, HttpContext context)
+{
+    var data = AppVersionData(record);
+    var relativeUrl = data["apk_url"]?.ToString() ?? string.Empty;
+    var apkUrl = Uri.TryCreate(relativeUrl, UriKind.Absolute, out var absolute)
+        ? absolute.ToString()
+        : $"{context.Request.Scheme}://{context.Request.Host}/{relativeUrl.TrimStart('/')}";
+    return new JsonObject
+    {
+        ["id"] = record.Id,
+        ["latestVersion"] = data["version_name"]?.DeepClone(),
+        ["versionName"] = data["version_name"]?.DeepClone(),
+        ["versionCode"] = data["version_code"]?.DeepClone(),
+        ["minimumVersionCode"] = data["minimum_version_code"]?.DeepClone(),
+        ["mandatory"] = data["mandatory"]?.DeepClone(),
+        ["level"] = data["level"]?.DeepClone(),
+        ["apkUrl"] = apkUrl,
+        ["fileSize"] = data["file_size"]?.DeepClone(),
+        ["sha256"] = data["sha256"]?.DeepClone(),
+        ["releaseNotes"] = data["release_notes"]?.DeepClone(),
+        ["publishedAt"] = data["published_at"]?.DeepClone(),
+        ["active"] = data["active"]?.DeepClone()
+    };
+}

@@ -1,0 +1,701 @@
+import 'package:flutter/material.dart';
+
+import '../core/api_client.dart';
+import '../core/formatters.dart';
+import '../widgets/app_search_field.dart';
+import '../widgets/feedback.dart';
+import '../widgets/legacy_form.dart';
+import '../widgets/metric_card.dart';
+import '../widgets/record_action_menu.dart';
+
+class FinancialScreen extends StatefulWidget {
+  const FinancialScreen({super.key, required this.api});
+  final ApiClient api;
+  @override
+  State<FinancialScreen> createState() => _FinancialScreenState();
+}
+
+class _FinancialScreenState extends State<FinancialScreen> {
+  final _search = TextEditingController();
+  List<Map<String, dynamic>> _items = [];
+  List<Map<String, dynamic>> _clients = [];
+  bool _loading = true;
+  String _period = 'all',
+      _type = '',
+      _status = '',
+      _category = '',
+      _sort = 'recent';
+  @override
+  void initState() {
+    super.initState();
+    _search.addListener(_refresh);
+    _load();
+  }
+
+  void _refresh() => setState(() {});
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final result = await Future.wait([
+        widget.api.list('FinancialEntry'),
+        widget.api.list('Client'),
+      ]);
+      if (mounted) {
+        setState(() {
+          _items = result[0];
+          _clients = result[1];
+        });
+      }
+    } catch (error) {
+      if (mounted) showError(context, error);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  List<Map<String, dynamic>> get _visible {
+    final q = _search.text.trim();
+    final now = DateTime.now();
+    final result = _items.where((item) {
+      if (q.isNotEmpty &&
+          !searchableTextMatches(
+            '${item['description']} ${item['category']} ${item['client_name'] ?? ''}',
+            q,
+          )) {
+        return false;
+      }
+      if (_type.isNotEmpty && item['type'] != _type) return false;
+      if (_status.isNotEmpty && item['status'] != _status) return false;
+      if (_category.isNotEmpty && item['category'] != _category) return false;
+      if (_period != 'all') {
+        final date = DateTime.tryParse(item['due_date']?.toString() ?? '');
+        if (date == null) return false;
+        final days = _period == 'today'
+            ? 1
+            : int.tryParse(_period.replaceAll('d', '')) ?? 30;
+        if (date.isBefore(now.subtract(const Duration(days: 1))) ||
+            date.isAfter(now.add(Duration(days: days)))) {
+          return false;
+        }
+      }
+      return true;
+    }).toList();
+    if (_sort == 'value') {
+      result.sort(
+        (a, b) => asDouble(b['value']).compareTo(asDouble(a['value'])),
+      );
+    }
+    if (_sort == 'recent') {
+      result.sort(
+        (a, b) => '${b['created_date']}'.compareTo('${a['created_date']}'),
+      );
+    }
+    return result;
+  }
+
+  Future<void> _open([Map<String, dynamic>? item]) async {
+    final values = await showDialog<Map<String, dynamic>>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _FinancialDialog(initial: item, clients: _clients),
+    );
+    if (values == null || !mounted) return;
+    try {
+      if (item == null) {
+        await widget.api.createEntity('FinancialEntry', values);
+      } else {
+        await widget.api.updateEntity(
+          'FinancialEntry',
+          item['id'].toString(),
+          values,
+        );
+      }
+      if (mounted) showSuccess(context, 'Entrada financeira salva.');
+      await _load();
+    } catch (error) {
+      if (mounted) showError(context, error);
+    }
+  }
+
+  Future<void> _markPaid(Map<String, dynamic> item) async {
+    try {
+      await widget.api.updateEntity('FinancialEntry', item['id'].toString(), {
+        'status': 'paid',
+        'paid_date': DateTime.now().toIso8601String().substring(0, 10),
+      });
+      await _load();
+    } catch (error) {
+      if (mounted) showError(context, error);
+    }
+  }
+
+  Future<void> _delete(Map<String, dynamic> item) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Excluir este lançamento?'),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: destructiveFilledButtonStyle(context),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await widget.api.deleteEntity('FinancialEntry', item['id'].toString());
+      await _load();
+    } catch (error) {
+      if (mounted) showError(context, error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = _visible;
+    final receivable = _items
+        .where((e) => e['type'] == 'receivable' && e['status'] != 'paid')
+        .fold<double>(0, (s, e) => s + asDouble(e['value']));
+    final payable = _items
+        .where((e) => e['type'] == 'payable' && e['status'] != 'paid')
+        .fold<double>(0, (s, e) => s + asDouble(e['value']));
+    final overdue = _items
+        .where((e) => e['status'] == 'overdue')
+        .fold<double>(0, (s, e) => s + asDouble(e['value']));
+    final paidIn = _items
+        .where((e) => e['type'] == 'receivable' && e['status'] == 'paid')
+        .fold<double>(0, (s, e) => s + asDouble(e['value']));
+    final paidOut = _items
+        .where((e) => e['type'] == 'payable' && e['status'] == 'paid')
+        .fold<double>(0, (s, e) => s + asDouble(e['value']));
+    return LayoutBuilder(
+      builder: (context, c) => RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.all(c.maxWidth < 600 ? 16 : 24),
+          children: [
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1280),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: [
+                        const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.account_balance_wallet_outlined,
+                              size: 30,
+                            ),
+                            SizedBox(width: 12),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Financeiro',
+                                  style: TextStyle(
+                                    fontSize: 24,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  'Controle contas a receber, a pagar e seu fluxo de caixa.',
+                                  style: TextStyle(fontSize: 14),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        FilledButton.icon(
+                          onPressed: () => _open(),
+                          icon: const Icon(Icons.add, size: 18),
+                          label: const Text('Nova Entrada'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    LayoutBuilder(
+                      builder: (context, grid) {
+                        final w = grid.maxWidth >= 900
+                            ? (grid.maxWidth - 36) / 4
+                            : (grid.maxWidth - 12) / 2;
+                        return Wrap(
+                          spacing: 12,
+                          runSpacing: 12,
+                          children: [
+                            SizedBox(
+                              width: w,
+                              child: MetricCard(
+                                label: 'A Receber',
+                                value: formatMoney(receivable),
+                                icon: Icons.south_west,
+                                color: Colors.green,
+                              ),
+                            ),
+                            SizedBox(
+                              width: w,
+                              child: MetricCard(
+                                label: 'A Pagar',
+                                value: formatMoney(payable),
+                                icon: Icons.north_east,
+                                color: Colors.red,
+                              ),
+                            ),
+                            SizedBox(
+                              width: w,
+                              child: MetricCard(
+                                label: 'Vencidas',
+                                value: formatMoney(overdue),
+                                icon: Icons.warning_amber,
+                                color: Colors.orange,
+                              ),
+                            ),
+                            SizedBox(
+                              width: w,
+                              child: MetricCard(
+                                label: 'Saldo Realizado',
+                                value: formatMoney(paidIn - paidOut),
+                                icon: Icons.account_balance,
+                                color: Colors.blue,
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 18),
+                    Wrap(
+                      spacing: 4,
+                      children:
+                          const [
+                                ('all', 'Todos'),
+                                ('today', 'Hoje'),
+                                ('7d', '7 dias'),
+                                ('30d', '30 dias'),
+                              ]
+                              .map(
+                                (e) => _period == e.$1
+                                    ? FilledButton(
+                                        onPressed: () =>
+                                            setState(() => _period = e.$1),
+                                        child: Text(e.$2),
+                                      )
+                                    : TextButton(
+                                        onPressed: () =>
+                                            setState(() => _period = e.$1),
+                                        child: Text(e.$2),
+                                      ),
+                              )
+                              .toList(),
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        SizedBox(
+                          width: 250,
+                          child: AppSearchField(
+                            controller: _search,
+                            hintText: 'Buscar lançamentos...',
+                          ),
+                        ),
+                        _select('Tipo', _type, const {
+                          '': 'Todos os tipos',
+                          'receivable': 'A Receber',
+                          'payable': 'A Pagar',
+                        }, (v) => setState(() => _type = v)),
+                        _select('Status', _status, const {
+                          '': 'Todos os status',
+                          'pending': 'Pendente',
+                          'paid': 'Pago',
+                          'overdue': 'Vencido',
+                          'cancelled': 'Cancelado',
+                        }, (v) => setState(() => _status = v)),
+                        _select('Categoria', _category, {
+                          '': 'Todas as categorias',
+                          ...{
+                            for (final c
+                                in _items
+                                    .map((e) => e['category']?.toString() ?? '')
+                                    .where((e) => e.isNotEmpty)
+                                    .toSet())
+                              c: c,
+                          },
+                        }, (v) => setState(() => _category = v)),
+                        _select('Ordenar', _sort, const {
+                          'due': 'Vencimento',
+                          'value': 'Maior valor',
+                          'recent': 'Mais recentes',
+                        }, (v) => setState(() => _sort = v)),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    if (_loading)
+                      const SizedBox(
+                        height: 280,
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    else if (items.isEmpty)
+                      const SizedBox(
+                        height: 260,
+                        child: Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.receipt_long_outlined, size: 38),
+                              SizedBox(height: 10),
+                              Text('Nenhum lançamento encontrado'),
+                            ],
+                          ),
+                        ),
+                      )
+                    else
+                      Card(
+                        clipBehavior: Clip.antiAlias,
+                        child: Column(
+                          children: items
+                              .map(
+                                (item) => Column(
+                                  children: [
+                                    ListTile(
+                                      leading: CircleAvatar(
+                                        backgroundColor:
+                                            item['type'] == 'receivable'
+                                            ? Colors.green.withValues(
+                                                alpha: .12,
+                                              )
+                                            : Colors.red.withValues(alpha: .12),
+                                        child: Icon(
+                                          item['type'] == 'receivable'
+                                              ? Icons.south_west
+                                              : Icons.north_east,
+                                          color: item['type'] == 'receivable'
+                                              ? Colors.green
+                                              : Colors.red,
+                                          size: 18,
+                                        ),
+                                      ),
+                                      title: Text(
+                                        item['description']?.toString() ??
+                                            'Entrada',
+                                      ),
+                                      subtitle: Text(
+                                        '${item['category'] ?? 'Sem categoria'}'
+                                        '${(item['client_name']?.toString() ?? '').isNotEmpty ? ' · Cliente: ${item['client_name']}' : ''}'
+                                        ' · Venc. ${item['due_date'] ?? '-'}',
+                                      ),
+                                      trailing: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            formatMoney(
+                                              asDouble(item['value']),
+                                            ),
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                          PopupMenuButton<String>(
+                                            onSelected: (value) {
+                                              if (value == 'edit') _open(item);
+                                              if (value == 'paid') {
+                                                _markPaid(item);
+                                              }
+                                              if (value == 'delete') {
+                                                _delete(item);
+                                              }
+                                            },
+                                            itemBuilder: (_) => [
+                                              const EditRecordMenuItem(),
+                                              if (item['status'] != 'paid')
+                                                const PopupMenuItem(
+                                                  value: 'paid',
+                                                  child: Text(
+                                                    'Marcar como pago',
+                                                  ),
+                                                ),
+                                              const DeleteRecordMenuItem(),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const Divider(height: 1),
+                                  ],
+                                ),
+                              )
+                              .toList(),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _select(
+    String label,
+    String value,
+    Map<String, String> items,
+    ValueChanged<String> onChanged,
+  ) => SizedBox(
+    width: 170,
+    child: DropdownButtonFormField<String>(
+      isExpanded: true,
+      initialValue: value,
+      decoration: InputDecoration(hintText: label),
+      items: items.entries
+          .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
+          .toList(),
+      onChanged: (v) => onChanged(v ?? ''),
+    ),
+  );
+}
+
+class _FinancialDialog extends StatefulWidget {
+  const _FinancialDialog({required this.clients, this.initial});
+  final List<Map<String, dynamic>> clients;
+  final Map<String, dynamic>? initial;
+  @override
+  State<_FinancialDialog> createState() => _FinancialDialogState();
+}
+
+class _FinancialDialogState extends State<_FinancialDialog> {
+  static const _categories = [
+    'Venda',
+    'Serviço',
+    'Material',
+    'Energia',
+    'Aluguel',
+    'Manutenção',
+    'Imposto',
+    'Salário',
+    'Outros',
+  ];
+  late String _type, _category;
+  String _clientId = '';
+  String _clientName = '';
+  String _clientPhone = '';
+  late bool _parcel;
+  final _description = TextEditingController(),
+      _value = TextEditingController(),
+      _due = TextEditingController(),
+      _installments = TextEditingController(text: '1'),
+      _notes = TextEditingController();
+  @override
+  void initState() {
+    super.initState();
+    final i = widget.initial ?? const <String, dynamic>{};
+    _type = i['type']?.toString() ?? 'receivable';
+    _category = i['category']?.toString() ?? '';
+    _clientId = i['client_id']?.toString() ?? '';
+    _clientName = i['client_name']?.toString() ?? '';
+    _clientPhone = i['client_phone']?.toString() ?? '';
+    _description.text = i['description']?.toString() ?? '';
+    _value.text = i['value']?.toString() ?? '';
+    _due.text = i['due_date']?.toString() ?? '';
+    _installments.text = i['installments']?.toString() ?? '1';
+    _notes.text = i['notes']?.toString() ?? '';
+    _parcel = asDouble(i['installments']) > 1;
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_description, _value, _due, _installments, _notes]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _pick() async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: DateTime.tryParse(_due.text) ?? DateTime.now(),
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+    );
+    if (d != null) _due.text = d.toIso8601String().substring(0, 10);
+  }
+
+  void _save() {
+    if (_description.text.trim().isEmpty || asDouble(_value.text) <= 0) return;
+    Navigator.pop(context, {
+      'type': _type,
+      'description': _description.text.trim(),
+      'value': asDouble(_value.text),
+      'category': _category,
+      'due_date': _due.text,
+      'installments': _parcel
+          ? asDouble(_installments.text).toInt().clamp(1, 120)
+          : 1,
+      'notes': _notes.text.trim(),
+      'client_id': _type == 'receivable' && _clientId.isNotEmpty
+          ? _clientId
+          : null,
+      'client_name': _type == 'receivable' && _clientId.isNotEmpty
+          ? _clientName
+          : null,
+      'client_phone': _type == 'receivable' && _clientId.isNotEmpty
+          ? _clientPhone
+          : null,
+      'status': widget.initial?['status'] ?? 'pending',
+      if (widget.initial?['paid_date'] != null)
+        'paid_date': widget.initial!['paid_date'],
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => LegacyModalShell(
+    title: widget.initial == null
+        ? 'Nova Entrada Financeira'
+        : 'Editar Entrada Financeira',
+    maxWidth: 560,
+    actions: [
+      OutlinedButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancelar'),
+      ),
+      const SizedBox(width: 8),
+      FilledButton(onPressed: _save, child: const Text('Salvar')),
+    ],
+    child: Column(
+      children: [
+        LabeledField(
+          label: 'Tipo',
+          child: DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue: _type,
+            items: const [
+              DropdownMenuItem(value: 'receivable', child: Text('A Receber')),
+              DropdownMenuItem(value: 'payable', child: Text('A Pagar')),
+            ],
+            onChanged: (v) => setState(() => _type = v ?? 'receivable'),
+          ),
+        ),
+        if (_type == 'receivable') ...[
+          const SizedBox(height: 15),
+          LabeledField(
+            label: 'Cliente devedor (opcional)',
+            child: AppSearchAutocomplete<Map<String, dynamic>>(
+              options: widget.clients,
+              displayStringForOption: (client) =>
+                  client['name']?.toString() ?? 'Cliente',
+              searchTextForOption: (client) =>
+                  '${client['name'] ?? ''} ${formatPhone(client['phone'])}',
+              initialValue: _clientName.isEmpty
+                  ? null
+                  : TextEditingValue(text: _clientName),
+              hintText: 'Buscar cliente por nome ou telefone...',
+              onSelected: (client) => setState(() {
+                _clientId = client['id']?.toString() ?? '';
+                _clientName = client['name']?.toString() ?? '';
+                _clientPhone = client['phone']?.toString() ?? '';
+              }),
+              onCleared: () => setState(() {
+                _clientId = '';
+                _clientName = '';
+                _clientPhone = '';
+              }),
+            ),
+          ),
+        ],
+        const SizedBox(height: 15),
+        LabeledField(
+          label: 'Descrição',
+          child: TextField(
+            controller: _description,
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.notes, size: 18),
+              hintText: 'Ex: Pagamento fornecedor de filamento',
+            ),
+          ),
+        ),
+        const SizedBox(height: 15),
+        LabeledField(
+          label: 'Valor Total',
+          child: MoneyField(controller: _value),
+        ),
+        const SizedBox(height: 15),
+        LabeledField(
+          label: 'Categoria',
+          child: DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue: _category,
+            items: [
+              const DropdownMenuItem(
+                value: '',
+                child: Text('Selecione uma categoria'),
+              ),
+              ..._categories.map(
+                (c) => DropdownMenuItem(value: c, child: Text(c)),
+              ),
+            ],
+            onChanged: (v) => setState(() => _category = v ?? ''),
+          ),
+        ),
+        const SizedBox(height: 15),
+        LabeledField(
+          label: 'Data de Vencimento',
+          child: TextField(
+            controller: _due,
+            readOnly: true,
+            onTap: _pick,
+            decoration: const InputDecoration(
+              suffixIcon: Icon(Icons.calendar_today_outlined, size: 18),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Parcelar', style: TextStyle(fontSize: 14)),
+          value: _parcel,
+          onChanged: (v) => setState(() => _parcel = v ?? false),
+        ),
+        if (_parcel)
+          LabeledField(
+            label: 'Número de parcelas',
+            child: TextField(
+              controller: _installments,
+              keyboardType: TextInputType.number,
+            ),
+          ),
+        const SizedBox(height: 15),
+        LabeledField(
+          label: 'Observações (Opcional)',
+          child: TextField(
+            controller: _notes,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              hintText: 'Observações adicionais...',
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}

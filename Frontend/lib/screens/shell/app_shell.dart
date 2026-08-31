@@ -1,0 +1,1319 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../core/app_controller.dart';
+import '../../core/api_client.dart';
+import '../../core/formatters.dart';
+import '../../offline/local_database.dart';
+import '../../models/entity_catalog.dart';
+import '../../services/app_update_service.dart';
+import '../../widgets/brand_logo.dart';
+import '../../widgets/app_search_field.dart';
+import '../../widgets/feedback.dart';
+import '../../widgets/keyboard_shortcuts.dart';
+import '../../widgets/entity_form_dialog.dart';
+import '../../widgets/product_wizard_dialog.dart';
+import '../../widgets/sync_queue_dialog.dart';
+import '../dashboard_screen.dart';
+import '../categories_screen.dart';
+import '../entity_screen.dart';
+import '../financial_screen.dart';
+import '../kits_screen.dart';
+import '../marketplace_calculator_screen.dart';
+import '../marketplace_fees_screen.dart';
+import '../notification_center_screen.dart';
+import '../production_screen.dart';
+import '../products_screen.dart';
+import '../quotes_screen.dart';
+import '../reports_screen.dart';
+import '../sales_screen.dart';
+import '../saas_dashboard_screen.dart';
+import '../saas_panel_screen.dart';
+import '../settings_screen.dart';
+import '../supplies_screen.dart';
+
+class AppShell extends StatefulWidget {
+  const AppShell({super.key, required this.controller});
+
+  final AppController controller;
+
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> {
+  int _selected = 0;
+  int? _shownUpdateCode;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.notifications.addListener(_notificationSelected);
+    widget.controller.updates.addListener(_updateChanged);
+    _updateChanged();
+  }
+
+  @override
+  void didUpdateWidget(covariant AppShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller.notifications != widget.controller.notifications) {
+      oldWidget.controller.notifications.removeListener(_notificationSelected);
+      widget.controller.notifications.addListener(_notificationSelected);
+    }
+    if (oldWidget.controller.updates != widget.controller.updates) {
+      oldWidget.controller.updates.removeListener(_updateChanged);
+      widget.controller.updates.addListener(_updateChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.notifications.removeListener(_notificationSelected);
+    widget.controller.updates.removeListener(_updateChanged);
+    super.dispose();
+  }
+
+  void _updateChanged() {
+    final updates = widget.controller.updates;
+    final info = updates.available;
+    if (!mounted ||
+        info == null ||
+        !updates.hasUpdate ||
+        _shownUpdateCode == info.versionCode ||
+        (updates.phase != AppUpdatePhase.available &&
+            updates.phase != AppUpdatePhase.ready)) {
+      return;
+    }
+    _shownUpdateCode = info.versionCode;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _showUpdateDialog();
+    });
+  }
+
+  Future<void> _showUpdateDialog() async {
+    final updates = widget.controller.updates;
+    final info = updates.available;
+    if (info == null || !mounted) return;
+    final blockOnline =
+        updates.mandatory &&
+        widget.controller.api.dataMode == DataMode.onlineSync;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: !blockOnline,
+      builder: (context) => PopScope(
+        canPop: !blockOnline,
+        child: AlertDialog(
+          icon: Icon(
+            blockOnline
+                ? Icons.system_security_update_warning_outlined
+                : Icons.system_update_alt_outlined,
+          ),
+          title: Text(
+            blockOnline ? 'Atualização necessária' : 'Nova versão disponível',
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Versão atual: ${updates.installedVersion}\nNova versão: ${info.versionName}',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                if (blockOnline) ...[
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Esta versão não é mais compatível com os serviços online. '
+                    'O modo somente local continua acessível sem bloqueio.',
+                  ),
+                ],
+                if (info.releaseNotes.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Novidades',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 5),
+                  ...info.releaseNotes.map((note) => Text('• $note')),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            if (!blockOnline)
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Depois'),
+              ),
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(context);
+                _selectLabel('Configurações');
+                if (updates.phase == AppUpdatePhase.ready) {
+                  updates.install();
+                } else {
+                  updates.download();
+                }
+              },
+              icon: Icon(
+                updates.phase == AppUpdatePhase.ready
+                    ? Icons.install_mobile_outlined
+                    : Icons.download_outlined,
+              ),
+              label: Text(
+                updates.phase == AppUpdatePhase.ready
+                    ? 'Instalar atualização'
+                    : 'Atualizar agora',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _notificationSelected() {
+    final payload = widget.controller.notifications.takePendingPayload();
+    if (payload == null || !mounted) return;
+    try {
+      final value = Map<String, dynamic>.from(jsonDecode(payload) as Map);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _openRelated(
+            value['entity']?.toString() ?? '',
+            value['id']?.toString(),
+          );
+        }
+      });
+    } catch (_) {
+      _selectLabel('Notificações');
+    }
+  }
+
+  List<_NavItem> get _items {
+    final api = widget.controller.api;
+    final items = <_NavItem>[
+      _NavItem(
+        'Principal',
+        'Dashboard',
+        Icons.dashboard_outlined,
+        () => DashboardScreen(
+          api: api,
+          companyName:
+              widget.controller.company?['name']?.toString() ?? 'sua empresa',
+        ),
+      ),
+      _NavItem(
+        'Principal',
+        'Notificações',
+        Icons.notifications_outlined,
+        () => NotificationCenterScreen(
+          service: widget.controller.notifications,
+          onOpenRelated: _openRelated,
+        ),
+      ),
+      _NavItem(
+        'Principal',
+        'Clientes',
+        EntityCatalog.clients.icon,
+        () => EntityScreen(api: api, config: EntityCatalog.clients),
+      ),
+      _NavItem(
+        'Principal',
+        'Produtos',
+        EntityCatalog.products.icon,
+        () => ProductsScreen(
+          api: api,
+          onOpenCategories: () => _selectLabel('Categorias'),
+        ),
+      ),
+      _NavItem(
+        'Principal',
+        'Kits',
+        EntityCatalog.kits.icon,
+        () => KitsScreen(api: api),
+      ),
+      _NavItem(
+        'Principal',
+        'Categorias',
+        EntityCatalog.categories.icon,
+        () => CategoriesScreen(api: api),
+      ),
+      _NavItem(
+        'Produção',
+        'Equipamentos',
+        EntityCatalog.equipments.icon,
+        () => EntityScreen(api: api, config: EntityCatalog.equipments),
+      ),
+      _NavItem(
+        'Produção',
+        'Insumos',
+        EntityCatalog.supplies.icon,
+        () => SuppliesScreen(api: api),
+      ),
+      _NavItem(
+        'Produção',
+        'Ordens de Produção',
+        EntityCatalog.orders.icon,
+        () => ProductionScreen(api: api),
+      ),
+      _NavItem(
+        'Produção',
+        'Orçamentos',
+        EntityCatalog.quotes.icon,
+        () => QuotesScreen(api: api),
+      ),
+      _NavItem(
+        'Comercial',
+        'Pedidos',
+        EntityCatalog.customerOrders.icon,
+        () => EntityScreen(api: api, config: EntityCatalog.customerOrders),
+      ),
+      _NavItem(
+        'Comercial',
+        'Vendas',
+        Icons.shopping_cart_outlined,
+        () => SalesScreen(api: api),
+      ),
+      _NavItem(
+        'Comercial',
+        'Vendedores',
+        EntityCatalog.vendors.icon,
+        () => EntityScreen(api: api, config: EntityCatalog.vendors),
+      ),
+      _NavItem(
+        'Comercial',
+        'Calc. Marketplace',
+        Icons.calculate_outlined,
+        () => MarketplaceCalculatorScreen(api: api),
+      ),
+      _NavItem(
+        'Comercial',
+        'Taxas de Marketplace',
+        EntityCatalog.marketplaceFees.icon,
+        () => MarketplaceFeesScreen(api: api),
+      ),
+      _NavItem(
+        'Gestão',
+        'Financeiro',
+        EntityCatalog.financial.icon,
+        () => FinancialScreen(api: api),
+      ),
+      _NavItem(
+        'Gestão',
+        'Estoque',
+        EntityCatalog.inventory.icon,
+        () => EntityScreen(api: api, config: EntityCatalog.inventory),
+      ),
+      _NavItem(
+        'Gestão',
+        'Relatórios',
+        Icons.bar_chart_outlined,
+        () => ReportsScreen(api: api),
+      ),
+      _NavItem(
+        'Gestão',
+        'Auditoria',
+        EntityCatalog.audit.icon,
+        () => EntityScreen(api: api, config: EntityCatalog.audit),
+      ),
+    ];
+
+    if (widget.controller.isSaasOwner) {
+      items.addAll([
+        _NavItem(
+          'Sistema',
+          'Dashboard SaaS',
+          Icons.trending_up,
+          () => SaasDashboardScreen(api: api),
+        ),
+        _NavItem(
+          'Sistema',
+          'Painel SaaS',
+          Icons.business_outlined,
+          () => SaasPanelScreen(api: api),
+        ),
+      ]);
+    }
+    items.add(
+      _NavItem(
+        'Sistema',
+        'Configurações',
+        Icons.settings_outlined,
+        () => SettingsScreen(controller: widget.controller),
+      ),
+    );
+    return items;
+  }
+
+  void _select(int index, {bool closeDrawer = false}) {
+    setState(() => _selected = index);
+    if (closeDrawer) Navigator.pop(context);
+  }
+
+  void _selectLabel(String label) {
+    final index = _items.indexWhere((item) => item.label == label);
+    if (index >= 0) _select(index);
+  }
+
+  void _openRelated(String entity, String? id) {
+    final label = switch (entity) {
+      'CustomerOrder' => 'Pedidos',
+      'Order' || 'ProductionOrder' => 'Ordens de Produção',
+      'Client' => 'Clientes',
+      'Product' => 'Produtos',
+      'ProductKit' => 'Kits',
+      'Quote' => 'Orçamentos',
+      'Equipment' || 'Printer' || 'MaintenanceTask' => 'Equipamentos',
+      'Supply' || 'Filament' => 'Insumos',
+      'Sale' => 'Vendas',
+      _ => 'Notificações',
+    };
+    _selectLabel(label);
+  }
+
+  void _openSearch() {
+    showDialog<void>(
+      context: context,
+      builder: (_) => _GlobalSearchDialog(
+        controller: widget.controller,
+        onSelected: (type) {
+          final label = switch (type) {
+            'Cliente' => 'Clientes',
+            'Produto' => 'Produtos',
+            'Kit' => 'Kits',
+            'Pedido' => 'Pedidos',
+            'Ordem' => 'Ordens de Produção',
+            'Orçamento' => 'Orçamentos',
+            'Insumo' => 'Insumos',
+            'Equipamento' => 'Equipamentos',
+            'Financeiro' => 'Financeiro',
+            'Vendedor' => 'Vendedores',
+            _ => 'Dashboard',
+          };
+          final index = _items.indexWhere((item) => item.label == label);
+          if (index >= 0) _select(index);
+        },
+      ),
+    );
+  }
+
+  Future<void> _openQuickAdd() async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text(
+                    'Ações rápidas',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Colors.blue,
+                    foregroundColor: Colors.white,
+                    child: Icon(Icons.inventory_2_outlined, size: 18),
+                  ),
+                  title: const Text('Novo Produto'),
+                  onTap: () => Navigator.pop(context, 'product'),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Colors.indigo,
+                    foregroundColor: Colors.white,
+                    child: Icon(Icons.inventory_outlined, size: 18),
+                  ),
+                  title: const Text('Novo Kit'),
+                  onTap: () => Navigator.pop(context, 'kit'),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Colors.purple,
+                    foregroundColor: Colors.white,
+                    child: Icon(Icons.layers_outlined, size: 18),
+                  ),
+                  title: const Text('Novo Insumo'),
+                  onTap: () => Navigator.pop(context, 'supply'),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Colors.green,
+                    foregroundColor: Colors.white,
+                    child: Icon(Icons.people_outline, size: 18),
+                  ),
+                  title: const Text('Novo Cliente'),
+                  onTap: () => Navigator.pop(context, 'client'),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Colors.orange,
+                    foregroundColor: Colors.white,
+                    child: Icon(Icons.receipt_long_outlined, size: 18),
+                  ),
+                  title: const Text('Novo Pedido'),
+                  onTap: () => Navigator.pop(context, 'customer_order'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (action == null || !mounted) return;
+    try {
+      if (action == 'kit') {
+        final products = await widget.controller.api.list('Product');
+        if (!mounted) return;
+        if (products.isEmpty) {
+          showError(context, 'Cadastre pelo menos um produto antes do kit.');
+          return;
+        }
+        final values = await ProductKitDialog.show(context, products: products);
+        if (values == null || !mounted) return;
+        await widget.controller.api.createEntity('ProductKit', values);
+        if (mounted) showSuccess(context, 'Kit cadastrado com sucesso.');
+        return;
+      }
+      if (action == 'client' ||
+          action == 'supply' ||
+          action == 'customer_order') {
+        final config = action == 'client'
+            ? EntityCatalog.clients
+            : action == 'supply'
+            ? EntityCatalog.supplies
+            : EntityCatalog.customerOrders;
+        final values = await EntityFormDialog.show(context, config);
+        if (values == null || !mounted) return;
+        await widget.controller.api.createEntity(config.entity, values);
+        if (mounted) {
+          showSuccess(
+            context,
+            '${action == 'client'
+                ? 'Cliente'
+                : action == 'supply'
+                ? 'Insumo'
+                : 'Pedido'} cadastrado com sucesso.',
+          );
+        }
+        return;
+      }
+      final result = await Future.wait([
+        widget.controller.api.list('Category'),
+        widget.controller.api.list('Equipment'),
+        widget.controller.api.list('Supply'),
+      ]);
+      if (!mounted) return;
+      final values = await ProductWizardDialog.show(
+        context,
+        api: widget.controller.api,
+        categories: result[0],
+        equipments: result[1],
+        supplies: result[2],
+        company: widget.controller.company ?? const {},
+      );
+      if (values == null || !mounted) return;
+      await widget.controller.api.createEntity('Product', values);
+      if (mounted) showSuccess(context, 'Produto cadastrado com sucesso.');
+    } catch (error) {
+      if (mounted) showError(context, error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = _items;
+    if (_selected >= items.length) _selected = 0;
+    final selected = items[_selected];
+    final content = KeyedSubtree(
+      key: ValueKey('${selected.group}-${selected.label}'),
+      child: selected.builder(),
+    );
+
+    final shell = LayoutBuilder(
+      builder: (context, constraints) {
+        final desktop = constraints.maxWidth >= 1024;
+        if (desktop) {
+          return Scaffold(
+            floatingActionButton: _showQuickAdd(selected.label)
+                ? FloatingActionButton(
+                    onPressed: _openQuickAdd,
+                    tooltip: 'Ações rápidas',
+                    child: const Icon(Icons.add),
+                  )
+                : null,
+            body: Row(
+              children: [
+                SizedBox(
+                  width: 256,
+                  child: _Sidebar(
+                    items: items,
+                    selected: _selected,
+                    onSelect: _select,
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    children: [
+                      _Topbar(
+                        controller: widget.controller,
+                        onSearch: _openSearch,
+                        onNotifications: () => _selectLabel('Notificações'),
+                        onKeyboardHelp: () =>
+                            showKeyboardShortcutsDialog(context),
+                      ),
+                      Expanded(child: content),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return Scaffold(
+          floatingActionButton: _showQuickAdd(selected.label)
+              ? FloatingActionButton(
+                  onPressed: _openQuickAdd,
+                  tooltip: 'Ações rápidas',
+                  child: const Icon(Icons.add),
+                )
+              : null,
+          appBar: AppBar(
+            title: Text(selected.label),
+            bottom: const PreferredSize(
+              preferredSize: Size.fromHeight(1),
+              child: Divider(height: 1),
+            ),
+            actions: [
+              _SyncStatusButton(api: widget.controller.api),
+              _NotificationButton(
+                controller: widget.controller,
+                onPressed: () => _selectLabel('Notificações'),
+              ),
+              IconButton(
+                onPressed: _openSearch,
+                tooltip: 'Busca global',
+                icon: const Icon(Icons.search, size: 21),
+              ),
+              IconButton(
+                onPressed: () =>
+                    widget.controller.toggleTheme(!widget.controller.darkMode),
+                tooltip: 'Alternar tema',
+                icon: Icon(
+                  widget.controller.darkMode
+                      ? Icons.light_mode_outlined
+                      : Icons.dark_mode_outlined,
+                  size: 21,
+                ),
+              ),
+              _UserMenu(controller: widget.controller, compact: true),
+              const SizedBox(width: 8),
+            ],
+          ),
+          drawer: Drawer(
+            width: 256,
+            shape: const RoundedRectangleBorder(),
+            child: SafeArea(
+              child: _Sidebar(
+                items: items,
+                selected: _selected,
+                onSelect: (index) => _select(index, closeDrawer: true),
+              ),
+            ),
+          ),
+          body: content,
+        );
+      },
+    );
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+            _openSearch,
+        const SingleActivator(LogicalKeyboardKey.keyF, meta: true): _openSearch,
+        if (_showQuickAdd(selected.label)) ...{
+          const SingleActivator(LogicalKeyboardKey.keyN, control: true): () =>
+              _openQuickAdd(),
+          const SingleActivator(LogicalKeyboardKey.keyN, meta: true): () =>
+              _openQuickAdd(),
+        },
+        const SingleActivator(LogicalKeyboardKey.comma, control: true): () =>
+            _selectLabel('Configurações'),
+        const SingleActivator(LogicalKeyboardKey.comma, meta: true): () =>
+            _selectLabel('Configurações'),
+        const SingleActivator(LogicalKeyboardKey.f1): () =>
+            showKeyboardShortcutsDialog(context),
+      },
+      child: Focus(autofocus: true, child: shell),
+    );
+  }
+
+  bool _showQuickAdd(String label) => !const {
+    'Dashboard',
+    'Dashboard SaaS',
+    'Notificações',
+    'Configurações',
+    'Auditoria',
+    'Relatórios',
+  }.contains(label);
+}
+
+class _NavItem {
+  const _NavItem(this.group, this.label, this.icon, this.builder);
+
+  final String group;
+  final String label;
+  final IconData icon;
+  final Widget Function() builder;
+}
+
+class _Sidebar extends StatelessWidget {
+  const _Sidebar({
+    required this.items,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final List<_NavItem> items;
+  final int selected;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: dark ? const Color(0xFF181A1F) : const Color(0xFFFAFAFA),
+        border: Border(
+          right: BorderSide(
+            color: Theme.of(context).colorScheme.outlineVariant,
+          ),
+        ),
+      ),
+      child: Column(
+        children: [
+          const SizedBox(
+            height: 64,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: BrandLogo(height: 48),
+              ),
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.fromLTRB(12, 16, 12, 20),
+              itemCount: items.length,
+              itemBuilder: (context, index) {
+                final item = items[index];
+                final showGroup =
+                    index == 0 || items[index - 1].group != item.group;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (showGroup)
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          12,
+                          index == 0 ? 0 : 12,
+                          12,
+                          6,
+                        ),
+                        child: Text(
+                          item.group.toUpperCase(),
+                          style: TextStyle(
+                            fontSize: 11,
+                            height: 1.2,
+                            letterSpacing: .75,
+                            fontWeight: FontWeight.w700,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant
+                                .withValues(alpha: .62),
+                          ),
+                        ),
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 2),
+                      child: Material(
+                        color: Colors.transparent,
+                        child: ListTile(
+                          selected: index == selected,
+                          leading: Icon(item.icon, size: 18),
+                          horizontalTitleGap: 12,
+                          title: Text(
+                            item.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          onTap: () => onSelect(index),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Topbar extends StatelessWidget {
+  const _Topbar({
+    required this.controller,
+    required this.onSearch,
+    required this.onNotifications,
+    required this.onKeyboardHelp,
+  });
+
+  final AppController controller;
+  final VoidCallback onSearch;
+  final VoidCallback onNotifications;
+  final VoidCallback onKeyboardHelp;
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xFF1B1D22)
+        : const Color(0xFFF5F5F5);
+    return Container(
+      height: 64,
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface.withValues(alpha: .94),
+        border: Border(
+          bottom: BorderSide(
+            color: Theme.of(context).colorScheme.outlineVariant,
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 448),
+            child: InkWell(
+              onTap: onSearch,
+              borderRadius: BorderRadius.circular(8),
+              child: IgnorePointer(
+                child: TextField(
+                  decoration: InputDecoration(
+                    hintText: 'Buscar cliente, pedido, ordem ou produto...',
+                    prefixIcon: const Icon(Icons.search, size: 19),
+                    fillColor: muted,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const Spacer(),
+          _SyncStatusButton(api: controller.api),
+          const SizedBox(width: 4),
+          _NotificationButton(
+            controller: controller,
+            onPressed: onNotifications,
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            onPressed: onKeyboardHelp,
+            tooltip: 'Atalhos de teclado (F1)',
+            icon: const Icon(Icons.keyboard_outlined, size: 20),
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            onPressed: () => controller.toggleTheme(!controller.darkMode),
+            tooltip: 'Alternar tema',
+            icon: Icon(
+              controller.darkMode
+                  ? Icons.light_mode_outlined
+                  : Icons.dark_mode_outlined,
+              size: 20,
+            ),
+          ),
+          const SizedBox(width: 4),
+          _UserMenu(controller: controller),
+        ],
+      ),
+    );
+  }
+}
+
+class _NotificationButton extends StatelessWidget {
+  const _NotificationButton({
+    required this.controller,
+    required this.onPressed,
+  });
+
+  final AppController controller;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: controller.notifications,
+    builder: (context, _) {
+      final unread = controller.notifications.unreadCount;
+      return Badge(
+        isLabelVisible: unread > 0,
+        label: Text(unread > 99 ? '99+' : '$unread'),
+        child: IconButton(
+          onPressed: onPressed,
+          tooltip: unread == 0
+              ? 'Notificações'
+              : '$unread notificação(ões) não lida(s)',
+          icon: Icon(
+            unread > 0
+                ? Icons.notifications_active_outlined
+                : Icons.notifications_none_outlined,
+            size: 21,
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _SyncStatusButton extends StatelessWidget {
+  const _SyncStatusButton({required this.api});
+
+  final ApiClient api;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: api,
+    builder: (context, _) {
+      final phase = api.sync.phase;
+      final pending = api.sync.pending;
+      final conflicts = api.sync.conflicts;
+      final bool localOnly = api.dataMode == DataMode.localOnly;
+      final color = conflicts > 0
+          ? Theme.of(context).colorScheme.error
+          : phase == SyncPhase.offline
+          ? Colors.orange
+          : Theme.of(context).colorScheme.primary;
+      final tooltip = localOnly
+          ? 'Modo somente local'
+          : conflicts > 0
+          ? '$conflicts conflito(s) de sincronização'
+          : phase == SyncPhase.syncing
+          ? 'Sincronizando dados...'
+          : phase == SyncPhase.offline
+          ? 'Sem internet — $pending alteração(ões) pendente(s)'
+          : pending > 0
+          ? '$pending alteração(ões) aguardando sincronização'
+          : 'Dados sincronizados';
+      return IconButton(
+        tooltip: tooltip,
+        onPressed: () => SyncQueueDialog.show(context, api),
+        icon: Badge(
+          isLabelVisible: pending > 0 || conflicts > 0,
+          label: Text('${conflicts > 0 ? conflicts : pending}'),
+          child: phase == SyncPhase.syncing
+              ? SizedBox.square(
+                  dimension: 19,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: color,
+                  ),
+                )
+              : Icon(
+                  localOnly
+                      ? Icons.smartphone_outlined
+                      : phase == SyncPhase.offline
+                      ? Icons.cloud_off_outlined
+                      : conflicts > 0
+                      ? Icons.sync_problem
+                      : Icons.cloud_done_outlined,
+                  size: 20,
+                  color: color,
+                ),
+        ),
+      );
+    },
+  );
+}
+
+class _UserMenu extends StatelessWidget {
+  const _UserMenu({required this.controller, this.compact = false});
+
+  final AppController controller;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = controller.user?['full_name']?.toString();
+    final email = controller.user?['email']?.toString() ?? 'Usuário';
+    final visibleName = name?.isNotEmpty == true ? name! : email;
+    final initial = visibleName.substring(0, 1).toUpperCase();
+    return PopupMenuButton<String>(
+      tooltip: 'Conta',
+      offset: const Offset(0, 44),
+      onSelected: (value) {
+        if (value == 'logout') controller.logout();
+      },
+      itemBuilder: (context) => [
+        PopupMenuItem<String>(
+          enabled: false,
+          child: SizedBox(
+            width: 210,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(visibleName, maxLines: 1, overflow: TextOverflow.ellipsis),
+                const SizedBox(height: 2),
+                Text(
+                  email,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 7),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.primary.withValues(alpha: .1),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    controller.isSaasOwner
+                        ? 'Dono do SaaS'
+                        : controller.user?['role']?.toString() ?? 'user',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Theme.of(context).colorScheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const PopupMenuDivider(),
+        const PopupMenuItem<String>(
+          value: 'logout',
+          child: Row(
+            children: [
+              Icon(Icons.logout, size: 18, color: Colors.red),
+              SizedBox(width: 10),
+              Text('Sair', style: TextStyle(color: Colors.red)),
+            ],
+          ),
+        ),
+      ],
+      child: Padding(
+        padding: compact
+            ? const EdgeInsets.all(4)
+            : const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircleAvatar(
+              radius: 16,
+              backgroundColor: Theme.of(context).colorScheme.primary,
+              foregroundColor: Theme.of(context).colorScheme.onPrimary,
+              child: Text(
+                initial,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            if (!compact) ...[
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 140),
+                child: Text(
+                  visibleName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GlobalSearchDialog extends StatefulWidget {
+  const _GlobalSearchDialog({
+    required this.controller,
+    required this.onSelected,
+  });
+
+  final AppController controller;
+  final ValueChanged<String> onSelected;
+
+  @override
+  State<_GlobalSearchDialog> createState() => _GlobalSearchDialogState();
+}
+
+class _GlobalSearchDialogState extends State<_GlobalSearchDialog> {
+  final _query = TextEditingController();
+  List<_SearchResult> _items = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _query.addListener(() => setState(() {}));
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final result = await Future.wait([
+        widget.controller.api.list('Client'),
+        widget.controller.api.list('Product'),
+        widget.controller.api.list('ProductKit'),
+        widget.controller.api.list('Order'),
+        widget.controller.api.list('CustomerOrder'),
+        widget.controller.api.list('Quote'),
+        widget.controller.api.list('Supply'),
+        widget.controller.api.list('Equipment'),
+        widget.controller.api.list('FinancialEntry'),
+        widget.controller.api.list('Vendor'),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _items = [
+          ...result[0].map(
+            (item) => _SearchResult(
+              Icons.people_outline,
+              'Cliente',
+              item['name']?.toString() ?? 'Cliente',
+              item['email']?.toString() ?? item['phone']?.toString() ?? '',
+            ),
+          ),
+          ...result[1].map(
+            (item) => _SearchResult(
+              Icons.inventory_2_outlined,
+              'Produto',
+              item['name']?.toString() ?? 'Produto',
+              item['sku']?.toString() ?? '',
+            ),
+          ),
+          ...result[2].map(
+            (item) => _SearchResult(
+              Icons.inventory_outlined,
+              'Kit',
+              item['name']?.toString() ?? 'Kit',
+              item['sku']?.toString() ?? '',
+            ),
+          ),
+          ...result[3].map(
+            (item) => _SearchResult(
+              Icons.factory_outlined,
+              'Ordem',
+              item['order_number']?.toString() ??
+                  item['product_name']?.toString() ??
+                  'Ordem',
+              item['client_name']?.toString() ?? '',
+            ),
+          ),
+          ...result[4].map(
+            (item) => _SearchResult(
+              Icons.receipt_long_outlined,
+              'Pedido',
+              item['title']?.toString() ??
+                  item['order_number']?.toString() ??
+                  'Pedido',
+              item['client_name']?.toString() ?? '',
+            ),
+          ),
+          ...result[5].map(
+            (item) => _SearchResult(
+              Icons.description_outlined,
+              'Orçamento',
+              item['code']?.toString() ??
+                  item['quote_number']?.toString() ??
+                  'Orçamento',
+              '${item['client_name'] ?? ''} ${formatMoney(item['total'] ?? item['final_total'])}',
+            ),
+          ),
+          ...result[6].map(
+            (item) => _SearchResult(
+              Icons.layers_outlined,
+              'Insumo',
+              item['name']?.toString() ?? 'Insumo',
+              '${item['category'] ?? ''} ${item['quantity_in_stock'] ?? ''} ${item['unit'] ?? ''}',
+            ),
+          ),
+          ...result[7].map(
+            (item) => _SearchResult(
+              Icons.precision_manufacturing_outlined,
+              'Equipamento',
+              item['name']?.toString() ?? 'Equipamento',
+              '${item['model'] ?? ''} ${item['status'] ?? ''}',
+            ),
+          ),
+          ...result[8].map(
+            (item) => _SearchResult(
+              Icons.account_balance_wallet_outlined,
+              'Financeiro',
+              item['description']?.toString() ?? 'Lançamento',
+              '${formatMoney(item['value'])} ${item['status'] ?? ''}',
+            ),
+          ),
+          ...result[9].map(
+            (item) => _SearchResult(
+              Icons.badge_outlined,
+              'Vendedor',
+              item['name']?.toString() ?? 'Vendedor',
+              '${formatPhone(item['phone'])} ${item['email'] ?? ''}',
+            ),
+          ),
+        ];
+      });
+    } catch (error) {
+      if (mounted) showError(context, error);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final query = _query.text.trim();
+    final visible = _items
+        .where(
+          (item) =>
+              query.isNotEmpty &&
+              searchableTextMatches(
+                '${item.title} ${item.subtitle} ${item.type}',
+                query,
+              ),
+        )
+        .take(8)
+        .toList();
+    return Dialog(
+      insetPadding: const EdgeInsets.all(20),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520, maxHeight: 560),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: AppSearchField(
+                controller: _query,
+                autofocus: true,
+                hintText:
+                    'Buscar em clientes, produtos, pedidos, financeiro e mais...',
+              ),
+            ),
+            const Divider(height: 1),
+            Flexible(
+              child: _loading
+                  ? const Padding(
+                      padding: EdgeInsets.all(40),
+                      child: CircularProgressIndicator(),
+                    )
+                  : query.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.all(32),
+                      child: Text('Digite para pesquisar.'),
+                    )
+                  : visible.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Text('Nenhum resultado para “${_query.text}”.'),
+                    )
+                  : ListView.builder(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.all(6),
+                      itemCount: visible.length,
+                      itemBuilder: (context, index) {
+                        final item = visible[index];
+                        return ListTile(
+                          leading: Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.primaryContainer,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Icon(item.icon, size: 17),
+                          ),
+                          title: Text(item.title),
+                          subtitle: Text('${item.type} · ${item.subtitle}'),
+                          trailing: const Icon(Icons.arrow_forward, size: 16),
+                          onTap: () {
+                            Navigator.pop(context);
+                            widget.onSelected(item.type);
+                          },
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SearchResult {
+  const _SearchResult(this.icon, this.type, this.title, this.subtitle);
+
+  final IconData icon;
+  final String type;
+  final String title;
+  final String subtitle;
+}

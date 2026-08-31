@@ -1,0 +1,54 @@
+# .NET
+**/bin/
+**/obj/
+Api/App_Data/
+*.user
+*.suo
+*.PublishSettings
+Api/appsettings.Local.json
+Api/appsettings.Production.json
+
+# Flutter/Dart
+Frontend/.dart_tool/
+Frontend/.dart_appdata/
+Frontend/.flutter-plugins-dependencies
+Frontend/build/
+Frontend/gabiru_offline_test/
+Frontend/android/.gradle/
+Frontend/android/.kotlin/
+Frontend/android/local.properties
+Frontend/ios/Pods/
+Frontend/ios/.symlinks/
+Frontend/ios/Flutter/ephemeral/
+Frontend/ios/Flutter/Generated.xcconfig
+Frontend/ios/Flutter/flutter_export_environment.sh
+Frontend/windows/flutter/ephemeral/
+
+# Chaves privadas e credenciais de assinatura
+Frontend/android/signing/
+*.jks
+*.keystore
+*.pfx
+*.p12
+*.pem
+*.key
+
+# Artefatos e clones de publicação mantidos somente localmente
+Artifacts/
+Deploy/
+Output/
+
+# Bancos, logs e backups locais
+*.db
+*.db-shm
+*.db-wal
+*.log
+*.bak
+
+# IDE e segredos locais
+.idea/
+.vscode/
+.env
+.env.*
+!.env.example
+secrets.json

@@ -1,0 +1,512 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Gabiru.Api.Data;
+using Gabiru.Api.Models;
+using MongoDB.Driver;
+
+namespace Gabiru.Api.Services;
+
+public sealed class EntityService(MongoDbContext db)
+{
+    private static readonly Dictionary<string, string> AllowedEntities = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["AuditLog"] = "AuditLog",
+        ["Category"] = "Category",
+        ["Client"] = "Client",
+        ["Company"] = "Company",
+        ["EnergyConfig"] = "EnergyConfig",
+        ["Equipment"] = "Equipment",
+        ["Filament"] = "Filament",
+        ["FinancialEntry"] = "FinancialEntry",
+        ["FixedCost"] = "FixedCost",
+        ["InventoryItem"] = "InventoryItem",
+        ["MaintenanceTask"] = "MaintenanceTask",
+        ["MarketplaceFee"] = "MarketplaceFee",
+        ["CustomerOrder"] = "CustomerOrder",
+        ["Order"] = "Order",
+        ["Printer"] = "Printer",
+        ["Product"] = "Product",
+        ["ProductKit"] = "ProductKit",
+        ["ProductionOrder"] = "ProductionOrder",
+        ["Quote"] = "Quote",
+        ["QuoteTemplate"] = "QuoteTemplate",
+        ["SubscriptionPlan"] = "SubscriptionPlan",
+        ["Supply"] = "Supply",
+        ["Vendor"] = "Vendor",
+        ["Notification"] = "Notification",
+        ["Reminder"] = "Reminder",
+        ["NotificationPreference"] = "NotificationPreference",
+        ["AppVersion"] = "AppVersion"
+    };
+
+    public bool TryResolve(string entityName, out string canonicalName) =>
+        AllowedEntities.TryGetValue(entityName, out canonicalName!);
+
+    public async Task<IReadOnlyList<JsonObject>> ListAsync(
+        string entityName,
+        AppUser user,
+        JsonObject? filter,
+        string? sort,
+        int limit,
+        int skip,
+        CancellationToken cancellationToken)
+    {
+        var mongoFilter = Builders<EntityRecord>.Filter.Eq(x => x.EntityName, entityName);
+        if (!string.Equals(entityName, "Company", StringComparison.Ordinal) &&
+            !string.Equals(entityName, "SubscriptionPlan", StringComparison.Ordinal) &&
+            !string.Equals(entityName, "AppVersion", StringComparison.Ordinal))
+        {
+            if (user.CompanyId is null) return [];
+            mongoFilter &= Builders<EntityRecord>.Filter.Eq(x => x.CompanyId, user.CompanyId);
+        }
+
+        mongoFilter &= Builders<EntityRecord>.Filter.Eq(x => x.DeletedAt, null);
+        var records = await db.EntityRecords.Find(mongoFilter).ToListAsync(cancellationToken);
+        var visible = records.Where(x => CanRead(x, user)).Select(ToResponse);
+        if (filter is not null) visible = visible.Where(x => MatchesFilter(x, filter));
+
+        visible = ApplySort(visible, sort);
+        return visible.Skip(Math.Max(0, skip)).Take(Math.Clamp(limit, 1, 5000)).ToList();
+    }
+
+    public async Task<JsonObject?> GetAsync(string entityName, string id, AppUser user, CancellationToken cancellationToken)
+    {
+        var record = await db.EntityRecords
+            .Find(x => x.EntityName == entityName && x.Id == id && x.DeletedAt == null)
+            .FirstOrDefaultAsync(cancellationToken);
+        return record is not null && CanRead(record, user) ? ToResponse(record) : null;
+    }
+
+    public async Task<JsonObject> CreateAsync(
+        string entityName,
+        JsonObject input,
+        AppUser user,
+        CancellationToken cancellationToken)
+    {
+        var requestedId = input["id"]?.ToString();
+        var clientMutationId = input["_client_mutation_id"]?.ToString();
+        if (!string.IsNullOrWhiteSpace(clientMutationId))
+        {
+            var existing = await db.EntityRecords
+                .Find(x => x.ClientMutationId == clientMutationId)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (existing is not null && CanRead(existing, user))
+            {
+                if (entityName == "Order")
+                    await SyncCreditFinancialEntryAsync(existing, ParseData(existing), user, cancellationToken);
+                return ToResponse(existing);
+            }
+        }
+        var data = CloneWithoutServerFields(input);
+        var record = new EntityRecord
+        {
+            Id = string.IsNullOrWhiteSpace(requestedId) ? Guid.NewGuid().ToString("N") : requestedId,
+            EntityName = entityName,
+            CreatedById = user.Id,
+            ClientMutationId = string.IsNullOrWhiteSpace(clientMutationId) ? null : clientMutationId,
+            DataJson = "{}"
+        };
+
+        if (entityName == "Company")
+        {
+            if (user.CompanyId is not null && !user.DonoDoSaas)
+                throw new InvalidOperationException("O usuário já pertence a uma empresa.");
+
+            data["members"] = EnsureMember(data["members"], user.Id);
+            data["currency"] ??= "BRL";
+            data["language"] ??= "pt-BR";
+            data["plan_tier"] ??= "free";
+            data["access_status"] ??= "active";
+            record.CompanyId = record.Id;
+        }
+        else if (entityName is "SubscriptionPlan" or "AppVersion")
+        {
+            EnsureSaasOwner(user);
+        }
+        else
+        {
+            if (user.CompanyId is null) throw new InvalidOperationException("Conclua o cadastro da empresa antes de criar registros.");
+            record.CompanyId = user.CompanyId;
+            data["company_id"] = user.CompanyId;
+        }
+
+        if (entityName == "CustomerOrder")
+        {
+            SetDefaultText(data, "order_number", $"PED-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 10000)}");
+            SetDefaultText(data, "received_date", DateTime.UtcNow.ToString("yyyy-MM-dd"));
+            SetDefaultText(data, "status", "received");
+            SetDefaultText(data, "priority", "normal");
+            SetDefaultText(data, "payment_status", "pending");
+        }
+        else if (entityName == "Order")
+        {
+            ValidateCreditSale(data);
+        }
+
+        record.DataJson = data.ToJsonString();
+        await db.EntityRecords.InsertOneAsync(record, cancellationToken: cancellationToken);
+        await WriteAuditAsync(record, "create", user, data, cancellationToken);
+        if (entityName == "Order")
+            await SyncCreditFinancialEntryAsync(record, data, user, cancellationToken);
+        return ToResponse(record);
+    }
+
+    public async Task<JsonObject?> UpdateAsync(
+        string entityName,
+        string id,
+        JsonObject input,
+        AppUser user,
+        CancellationToken cancellationToken)
+    {
+        var record = await db.EntityRecords
+            .Find(x => x.EntityName == entityName && x.Id == id && x.DeletedAt == null)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (record is null || !CanWrite(record, user)) return null;
+        if (entityName is "SubscriptionPlan" or "AppVersion") EnsureSaasOwner(user);
+
+        var clientMutationId = input["_client_mutation_id"]?.ToString();
+        if (!string.IsNullOrWhiteSpace(clientMutationId) &&
+            string.Equals(record.ClientMutationId, clientMutationId, StringComparison.Ordinal))
+            return ToResponse(record);
+
+        var baseVersion = input["_base_version"]?.GetValue<long?>();
+        if (baseVersion is not null && baseVersion.Value != record.Version)
+            throw new EntityConflictException(ToResponse(record));
+
+        var data = ParseData(record);
+        var patch = CloneWithoutServerFields(input);
+        var isSaasOwner = user.DonoDoSaas;
+        foreach (var pair in patch)
+        {
+            if (pair.Key == "company_id") continue;
+            if (entityName == "Company" && !isSaasOwner && pair.Key is "members" or "access_status" or "plan_tier") continue;
+            data[pair.Key] = pair.Value?.DeepClone();
+        }
+
+        if (entityName == "Company" && !isSaasOwner)
+        {
+            data["members"] = EnsureMember(data["members"], user.Id);
+        }
+        if (record.CompanyId is not null && entityName != "Company") data["company_id"] = record.CompanyId;
+        if (entityName == "Order") ValidateCreditSale(data);
+
+        record.DataJson = data.ToJsonString();
+        record.UpdatedDate = DateTime.UtcNow;
+        record.Version++;
+        record.ClientMutationId = input["_client_mutation_id"]?.ToString() ?? record.ClientMutationId;
+        await db.EntityRecords.ReplaceOneAsync(x => x.Id == record.Id, record, cancellationToken: cancellationToken);
+        await WriteAuditAsync(record, "update", user, patch, cancellationToken);
+        if (entityName == "Order")
+            await SyncCreditFinancialEntryAsync(record, data, user, cancellationToken);
+        return ToResponse(record);
+    }
+
+    public async Task<bool> DeleteAsync(string entityName, string id, AppUser user, CancellationToken cancellationToken)
+    {
+        var record = await db.EntityRecords
+            .Find(x => x.EntityName == entityName && x.Id == id && x.DeletedAt == null)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (record is null || !CanWrite(record, user)) return false;
+        if (entityName is "Company" or "SubscriptionPlan" or "AppVersion") EnsureSaasOwner(user);
+
+        var snapshot = ParseData(record);
+        record.DeletedAt = DateTime.UtcNow;
+        record.UpdatedDate = record.DeletedAt.Value;
+        record.Version++;
+        await db.EntityRecords.ReplaceOneAsync(x => x.Id == record.Id, record, cancellationToken: cancellationToken);
+        await WriteAuditAsync(record, "delete", user, snapshot, cancellationToken);
+        if (entityName == "Order")
+            await SyncCreditFinancialEntryAsync(record, snapshot, user, cancellationToken);
+        return true;
+    }
+
+    public async Task<bool> FieldValueExistsAsync(
+        string entityName,
+        string fieldName,
+        string value,
+        AppUser user,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return false;
+
+        var mongoFilter = Builders<EntityRecord>.Filter.Eq(x => x.EntityName, entityName);
+        if (!string.Equals(entityName, "Company", StringComparison.Ordinal) &&
+            !string.Equals(entityName, "SubscriptionPlan", StringComparison.Ordinal))
+        {
+            if (user.CompanyId is null) return false;
+            mongoFilter &= Builders<EntityRecord>.Filter.Eq(x => x.CompanyId, user.CompanyId);
+        }
+
+        mongoFilter &= Builders<EntityRecord>.Filter.Eq(x => x.DeletedAt, null);
+        var records = await db.EntityRecords.Find(mongoFilter).ToListAsync(cancellationToken);
+        return records
+            .Where(x => CanRead(x, user))
+            .Any(x => string.Equals(
+                ParseData(x)[fieldName]?.ToString(),
+                value,
+                StringComparison.OrdinalIgnoreCase));
+    }
+
+    public async Task<bool> UserCanJoinCompanyAsync(string companyId, AppUser user, CancellationToken cancellationToken)
+    {
+        var company = await db.EntityRecords
+            .Find(x => x.EntityName == "Company" && x.Id == companyId)
+            .FirstOrDefaultAsync(cancellationToken);
+        return company is not null && CanRead(company, user);
+    }
+
+    public async Task<IReadOnlyList<JsonObject>> ChangesAsync(
+        AppUser user,
+        DateTime since,
+        CancellationToken cancellationToken)
+    {
+        if (user.CompanyId is null) return [];
+        var records = await db.EntityRecords
+            .Find(x => x.CompanyId == user.CompanyId && x.UpdatedDate > since)
+            .SortBy(x => x.UpdatedDate)
+            .Limit(5000)
+            .ToListAsync(cancellationToken);
+        return records.Where(x => CanRead(x, user)).Select(record =>
+        {
+            var response = ToResponse(record);
+            response["entity"] = record.EntityName;
+            return response;
+        }).ToList();
+    }
+
+    private bool CanRead(EntityRecord record, AppUser user)
+    {
+        if (record.EntityName is "SubscriptionPlan" or "AppVersion") return user.DonoDoSaas;
+        if (record.EntityName == "Company")
+        {
+            if (user.DonoDoSaas) return true;
+            var members = ParseData(record)["members"] as JsonArray;
+            return members?.Any(x => string.Equals(x?.GetValue<string>(), user.Id, StringComparison.Ordinal)) == true;
+        }
+        return user.CompanyId is not null && record.CompanyId == user.CompanyId;
+    }
+
+    private bool CanWrite(EntityRecord record, AppUser user) => CanRead(record, user);
+
+    private async Task WriteAuditAsync(
+        EntityRecord source,
+        string action,
+        AppUser user,
+        JsonObject changes,
+        CancellationToken cancellationToken)
+    {
+        if (source.EntityName == "AuditLog" || string.IsNullOrWhiteSpace(source.CompanyId)) return;
+
+        var now = DateTime.UtcNow;
+        var data = new JsonObject
+        {
+            ["company_id"] = source.CompanyId,
+            ["entity"] = source.EntityName,
+            ["entity_id"] = source.Id,
+            ["action"] = action,
+            ["user_email"] = user.Email,
+            ["changes"] = changes.ToJsonString(),
+            ["timestamp"] = now.ToString("O")
+        };
+        await db.EntityRecords.InsertOneAsync(new EntityRecord
+        {
+            EntityName = "AuditLog",
+            CompanyId = source.CompanyId,
+            CreatedById = user.Id,
+            CreatedDate = now,
+            UpdatedDate = now,
+            DataJson = data.ToJsonString()
+        }, cancellationToken: cancellationToken);
+    }
+
+    private async Task SyncCreditFinancialEntryAsync(
+        EntityRecord order,
+        JsonObject orderData,
+        AppUser user,
+        CancellationToken cancellationToken)
+    {
+        var entryId = $"sale-credit-{order.Id}";
+        var existing = await db.EntityRecords
+            .Find(x => x.EntityName == "FinancialEntry" && x.Id == entryId)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (order.DeletedAt is not null || !IsCreditSale(orderData))
+        {
+            if (existing is null || existing.DeletedAt is not null) return;
+            var snapshot = ParseData(existing);
+            existing.DeletedAt = DateTime.UtcNow;
+            existing.UpdatedDate = existing.DeletedAt.Value;
+            existing.Version++;
+            await db.EntityRecords.ReplaceOneAsync(
+                x => x.Id == existing.Id,
+                existing,
+                cancellationToken: cancellationToken);
+            await WriteAuditAsync(existing, "delete", user, snapshot, cancellationToken);
+            return;
+        }
+
+        var current = existing is null ? new JsonObject() : ParseData(existing);
+        var status = existing?.DeletedAt is null
+            ? current["status"]?.ToString()
+            : null;
+        var paidDate = existing?.DeletedAt is null
+            ? current["paid_date"]?.DeepClone()
+            : null;
+        var orderNumber = orderData["order_number"]?.ToString();
+        var clientName = orderData["client_name"]?.ToString()?.Trim() ?? "Cliente";
+        var reference = string.IsNullOrWhiteSpace(orderNumber)
+            ? order.Id[..Math.Min(8, order.Id.Length)].ToUpperInvariant()
+            : orderNumber;
+        var data = new JsonObject
+        {
+            ["company_id"] = order.CompanyId,
+            ["type"] = "receivable",
+            ["description"] = $"Fiado - {clientName} - Venda {reference}",
+            ["category"] = "Venda",
+            ["value"] = CreditSaleTotal(orderData),
+            ["due_date"] = orderData["credit_due_date"]?.ToString(),
+            ["status"] = string.IsNullOrWhiteSpace(status) ? "pending" : status,
+            ["payment_method"] = "fiado",
+            ["installments"] = 1,
+            ["order_id"] = order.Id,
+            ["client_id"] = orderData["client_id"]?.ToString(),
+            ["client_name"] = clientName,
+            ["client_phone"] = orderData["client_phone"]?.ToString(),
+            ["origin"] = "sale_credit"
+        };
+        if (paidDate is not null) data["paid_date"] = paidDate;
+
+        if (existing is not null && existing.DeletedAt is null && JsonNode.DeepEquals(current, data)) return;
+
+        var entry = existing ?? new EntityRecord
+        {
+            Id = entryId,
+            EntityName = "FinancialEntry",
+            CompanyId = order.CompanyId,
+            CreatedById = user.Id,
+            DataJson = "{}"
+        };
+        var action = existing is null || existing.DeletedAt is not null ? "create" : "update";
+        entry.CompanyId = order.CompanyId;
+        entry.DeletedAt = null;
+        entry.DataJson = data.ToJsonString();
+        entry.UpdatedDate = DateTime.UtcNow;
+        if (existing is not null) entry.Version++;
+        await db.EntityRecords.ReplaceOneAsync(
+            x => x.Id == entry.Id,
+            entry,
+            new ReplaceOptions { IsUpsert = true },
+            cancellationToken);
+        await WriteAuditAsync(entry, action, user, data, cancellationToken);
+    }
+
+    private static bool IsCreditSale(JsonObject data) =>
+        string.Equals(data["payment_method"]?.ToString(), "fiado", StringComparison.OrdinalIgnoreCase);
+
+    private static void ValidateCreditSale(JsonObject data)
+    {
+        if (!IsCreditSale(data)) return;
+        if (string.IsNullOrWhiteSpace(data["client_id"]?.ToString()) ||
+            string.IsNullOrWhiteSpace(data["client_name"]?.ToString()))
+            throw new InvalidOperationException("Selecione o cliente que ficará devendo na venda fiada.");
+        if (CreditSaleTotal(data) <= 0)
+            throw new InvalidOperationException("O valor da venda fiada deve ser maior que zero.");
+        SetDefaultText(data, "credit_due_date", DateTime.UtcNow.AddDays(30).ToString("yyyy-MM-dd"));
+    }
+
+    private static decimal CreditSaleTotal(JsonObject data)
+    {
+        var node = data["total_price"] ?? data["total_value"] ?? data["total"];
+        if (node is JsonValue value)
+        {
+            if (value.TryGetValue<decimal>(out var decimalValue)) return decimalValue;
+            if (value.TryGetValue<double>(out var doubleValue)) return Convert.ToDecimal(doubleValue);
+            if (value.TryGetValue<long>(out var longValue)) return longValue;
+        }
+        return decimal.TryParse(
+            node?.ToString(),
+            NumberStyles.Number,
+            CultureInfo.InvariantCulture,
+            out var parsed)
+            ? parsed
+            : 0;
+    }
+
+    private static JsonObject ToResponse(EntityRecord record)
+    {
+        var data = ParseData(record);
+        data["id"] = record.Id;
+        data["created_date"] = record.CreatedDate.ToString("O");
+        data["updated_date"] = record.UpdatedDate.ToString("O");
+        data["created_by_id"] = record.CreatedById;
+        data["version"] = record.Version;
+        if (record.DeletedAt is not null) data["_deleted"] = true;
+        return data;
+    }
+
+    private static JsonObject ParseData(EntityRecord record) =>
+        JsonNode.Parse(record.DataJson) as JsonObject ?? new JsonObject();
+
+    private static JsonObject CloneWithoutServerFields(JsonObject input)
+    {
+        var clone = input.DeepClone().AsObject();
+        foreach (var field in new[] { "id", "created_date", "updated_date", "created_by", "created_by_id", "is_sample", "version", "_deleted", "_base_version", "_client_mutation_id", "_pending_sync" })
+            clone.Remove(field);
+        return clone;
+    }
+
+    private static JsonArray EnsureMember(JsonNode? node, string userId)
+    {
+        var members = node?.DeepClone() as JsonArray ?? [];
+        if (!members.Any(x => string.Equals(x?.GetValue<string>(), userId, StringComparison.Ordinal))) members.Add(userId);
+        return members;
+    }
+
+    private static bool MatchesFilter(JsonObject item, JsonObject filter) =>
+        filter.All(pair => NodeEquals(item[pair.Key], pair.Value));
+
+    private static bool NodeEquals(JsonNode? actual, JsonNode? expected)
+    {
+        if (actual is JsonArray array && expected is not JsonArray)
+            return array.Any(x => NodeEquals(x, expected));
+        return JsonNode.DeepEquals(actual, expected);
+    }
+
+    private static IEnumerable<JsonObject> ApplySort(IEnumerable<JsonObject> source, string? sort)
+    {
+        var normalizedSort = string.IsNullOrWhiteSpace(sort)
+            ? "-created_date"
+            : sort;
+        var descending = normalizedSort.StartsWith('-');
+        var field = normalizedSort.TrimStart('-', '+');
+        Func<JsonObject, string> key = item => SortValue(item[field]);
+        return descending
+            ? source.OrderByDescending(key, StringComparer.OrdinalIgnoreCase)
+            : source.OrderBy(key, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static string SortValue(JsonNode? node)
+    {
+        if (node is null) return string.Empty;
+        if (node is JsonValue value && value.TryGetValue<decimal>(out var number))
+            return number.ToString("00000000000000000000.0000000000", CultureInfo.InvariantCulture);
+        return node.ToString();
+    }
+
+    private static void SetDefaultText(JsonObject data, string key, string value)
+    {
+        if (string.IsNullOrWhiteSpace(data[key]?.ToString())) data[key] = value;
+    }
+
+    private static void EnsureSaasOwner(AppUser user)
+    {
+        if (!user.DonoDoSaas)
+            throw new UnauthorizedAccessException("Apenas o dono do SaaS pode executar esta operação.");
+    }
+}
+
+public sealed class EntityConflictException(JsonObject currentRecord) : Exception("O registro foi alterado em outro dispositivo.")
+{
+    public JsonObject CurrentRecord { get; } = currentRecord;
+}

@@ -14,6 +14,9 @@ Nunca envie valores reais em `appsettings*.json`, `.env`, arquivos de perfil de
 publicação ou scripts versionados. Se um segredo for enviado acidentalmente,
 revogue-o imediatamente e remova-o também do histórico do Git.
 
+O fluxo automático executa `python Tools/check_secrets.py` em todo push e pull
+request para bloquear padrões comuns de tokens, chaves e credenciais.
+
 ## Relato de vulnerabilidades
 
 Relate vulnerabilidades de forma privada ao proprietário do repositório. Não

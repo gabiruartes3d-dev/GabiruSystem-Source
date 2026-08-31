@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/api_client.dart';
 import '../core/formatters.dart';
+import '../core/plan_catalog.dart';
 import '../widgets/app_search_field.dart';
 import '../widgets/feedback.dart';
 import '../widgets/metric_card.dart';
@@ -14,17 +15,12 @@ class SaasPanelScreen extends StatefulWidget {
 }
 
 class _SaasPanelScreenState extends State<SaasPanelScreen> {
-  static const _plans = {
-    'free': 'Gratuito',
-    'starter': 'Starter',
-    'pro': 'Profissional',
-    'enterprise': 'Enterprise',
+  static final _plans = {
+    for (final entry in PlanCatalog.all.entries) entry.key: entry.value.name,
   };
-  static const _prices = {
-    'free': 0.0,
-    'starter': 49.9,
-    'pro': 99.9,
-    'enterprise': 249.9,
+  static final _prices = {
+    for (final entry in PlanCatalog.all.entries)
+      entry.key: entry.value.monthlyPrice,
   };
   static const _statuses = {
     'active': 'Ativo',
@@ -125,16 +121,22 @@ class _SaasPanelScreenState extends State<SaasPanelScreen> {
         .where((e) => (e['access_status'] ?? 'active') == 'active')
         .length;
     final paid = _companies
-        .where((e) => (e['plan_tier'] ?? 'free') != 'free')
+        .where(
+          (e) =>
+              (e['plan_tier'] ?? 'free') != 'free' &&
+              (e['access_status'] ?? 'active') == 'active',
+        )
         .length;
     final users = _companies.fold<int>(
       0,
       (s, e) => s + ((e['members'] as List?)?.length ?? 0),
     );
-    final mrr = _companies.fold<double>(
-      0,
-      (s, e) => s + (_prices[e['plan_tier'] ?? 'free'] ?? 0),
-    );
+    final mrr = _companies
+        .where((e) => (e['access_status'] ?? 'active') == 'active')
+        .fold<double>(
+          0,
+          (s, e) => s + (_prices[e['plan_tier'] ?? 'free'] ?? 0),
+        );
     return DefaultTextStyle.merge(
       style: TextStyle(color: scheme.onSurface),
       child: IconTheme.merge(
@@ -251,7 +253,9 @@ class _SaasPanelScreenState extends State<SaasPanelScreen> {
                                 final count = _companies
                                     .where(
                                       (c) =>
-                                          (c['plan_tier'] ?? 'free') == e.key,
+                                          (c['plan_tier'] ?? 'free') == e.key &&
+                                          (c['access_status'] ?? 'active') ==
+                                              'active',
                                     )
                                     .length;
                                 return SizedBox(

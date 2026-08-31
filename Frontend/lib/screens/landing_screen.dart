@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../core/app_controller.dart';
+import '../core/plan_catalog.dart';
 import '../widgets/brand_logo.dart';
 
 class LandingScreen extends StatefulWidget {
@@ -425,52 +426,24 @@ class _Features extends StatelessWidget {
 class _Pricing extends StatelessWidget {
   const _Pricing();
 
-  static const plans = [
-    (
-      'Gratuito',
-      'Para começar a organizar sua operação',
-      'R\$ 0',
-      'Começar grátis',
-      false,
-      [
-        '1 usuário',
-        'Até 10 produtos',
-        '1 impressora',
-        'Controle de estoque',
-        'Orçamentos básicos',
-      ],
-    ),
-    (
-      'Profissional',
-      'Para empresas em crescimento',
-      'R\$ 89',
-      'Assinar Profissional',
-      true,
-      [
-        'Até 5 usuários',
-        'Produtos ilimitados',
-        'Até 5 impressoras',
-        'Cálculo avançado de custos',
-        'Relatórios completos',
-        'Suporte prioritário',
-      ],
-    ),
-    (
-      'Enterprise',
-      'Para operações de grande porte',
-      'R\$ 199',
-      'Falar com vendas',
-      false,
-      [
-        'Usuários ilimitados',
-        'Tudo ilimitado',
-        'Impressoras ilimitadas',
-        'API e integrações',
-        'Suporte dedicado',
-        'White-label',
-      ],
-    ),
-  ];
+  static final plans = PlanCatalog.all.values
+      .map(
+        (plan) => (
+          plan.name,
+          plan.description,
+          plan.monthlyPrice == 0
+              ? 'R\$ 0'
+              : 'R\$ ${plan.monthlyPrice.toStringAsFixed(2).replaceAll('.', ',')}',
+          plan.tier == 'free'
+              ? 'Começar grátis'
+              : plan.tier == 'enterprise'
+              ? 'Falar com vendas'
+              : 'Escolher ${plan.name}',
+          plan.tier == 'pro',
+          plan.highlights,
+        ),
+      )
+      .toList(growable: false);
 
   @override
   Widget build(BuildContext context) {
@@ -507,10 +480,14 @@ class _Pricing extends StatelessWidget {
                 const SizedBox(height: 48),
                 LayoutBuilder(
                   builder: (context, constraints) {
-                    final columns = constraints.maxWidth >= 900 ? 3 : 1;
+                    final columns = constraints.maxWidth >= 1050
+                        ? 4
+                        : constraints.maxWidth >= 650
+                        ? 2
+                        : 1;
                     const gap = 18.0;
-                    final cardWidth = columns == 3
-                        ? (constraints.maxWidth - 2 * gap) / 3
+                    final cardWidth = columns > 1
+                        ? (constraints.maxWidth - (columns - 1) * gap) / columns
                         : math.min(constraints.maxWidth, 430.0);
                     return Wrap(
                       alignment: WrapAlignment.center,
@@ -522,7 +499,7 @@ class _Pricing extends StatelessWidget {
                             (plan) => SizedBox(
                               width: cardWidth,
                               child: Transform.scale(
-                                scale: plan.$5 && columns == 3 ? 1.035 : 1,
+                                scale: plan.$5 && columns == 4 ? 1.025 : 1,
                                 child: _PlanCard(plan: plan),
                               ),
                             ),

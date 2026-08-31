@@ -10,6 +10,7 @@ void main() {
     WidgetTester tester, {
     required bool saasOwner,
     ApiClient? api,
+    String planTier = 'starter',
   }) async {
     await tester.binding.setSurfaceSize(const Size(1440, 1800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -22,7 +23,7 @@ void main() {
         'donoDoSAAS': saasOwner,
         'company_id': 'company-1',
       }
-      ..company = {'id': 'company-1', 'name': 'Gabiru'};
+      ..company = {'id': 'company-1', 'name': 'Gabiru', 'plan_tier': planTier};
 
     await tester.pumpWidget(
       MaterialApp(home: AppShell(controller: controller)),
@@ -50,6 +51,30 @@ void main() {
     expect(find.text('Configurações'), findsOneWidget);
     expect(find.text('Dashboard SaaS'), findsOneWidget);
     expect(find.text('Painel SaaS'), findsOneWidget);
+  });
+
+  testWidgets(
+    'plano gratuito mantém recursos básicos e esconde módulos pagos',
+    (tester) async {
+      await renderShell(tester, saasOwner: false, planTier: 'free');
+
+      expect(find.text('Produtos'), findsOneWidget);
+      expect(find.text('Orçamentos'), findsOneWidget);
+      expect(find.text('Pedidos'), findsNothing);
+      expect(find.text('Financeiro'), findsNothing);
+      expect(find.text('Kits'), findsNothing);
+    },
+  );
+
+  testWidgets('plano profissional libera todos os módulos avançados', (
+    tester,
+  ) async {
+    await renderShell(tester, saasOwner: false, planTier: 'pro');
+
+    expect(find.text('Pedidos'), findsOneWidget);
+    expect(find.text('Financeiro'), findsOneWidget);
+    expect(find.text('Kits'), findsOneWidget);
+    expect(find.text('Relatórios'), findsOneWidget);
   });
 
   testWidgets('clique no ícone exibe as modificações da fila', (tester) async {

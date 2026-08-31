@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../core/app_controller.dart';
 import '../../core/api_client.dart';
 import '../../core/formatters.dart';
+import '../../core/plan_catalog.dart';
 import '../../offline/local_database.dart';
 import '../../models/entity_catalog.dart';
 import '../../services/app_update_service.dart';
@@ -235,6 +236,7 @@ class _AppShellState extends State<AppShell> {
         'Kits',
         EntityCatalog.kits.icon,
         () => KitsScreen(api: api),
+        feature: PlanFeature.kits,
       ),
       _NavItem(
         'Principal',
@@ -259,6 +261,7 @@ class _AppShellState extends State<AppShell> {
         'Ordens de Produção',
         EntityCatalog.orders.icon,
         () => ProductionScreen(api: api),
+        feature: PlanFeature.production,
       ),
       _NavItem(
         'Produção',
@@ -271,36 +274,42 @@ class _AppShellState extends State<AppShell> {
         'Pedidos',
         EntityCatalog.customerOrders.icon,
         () => EntityScreen(api: api, config: EntityCatalog.customerOrders),
+        feature: PlanFeature.orders,
       ),
       _NavItem(
         'Comercial',
         'Vendas',
         Icons.shopping_cart_outlined,
         () => SalesScreen(api: api),
+        feature: PlanFeature.orders,
       ),
       _NavItem(
         'Comercial',
         'Vendedores',
         EntityCatalog.vendors.icon,
         () => EntityScreen(api: api, config: EntityCatalog.vendors),
+        feature: PlanFeature.vendors,
       ),
       _NavItem(
         'Comercial',
         'Calc. Marketplace',
         Icons.calculate_outlined,
         () => MarketplaceCalculatorScreen(api: api),
+        feature: PlanFeature.marketplace,
       ),
       _NavItem(
         'Comercial',
         'Taxas de Marketplace',
         EntityCatalog.marketplaceFees.icon,
         () => MarketplaceFeesScreen(api: api),
+        feature: PlanFeature.marketplace,
       ),
       _NavItem(
         'Gestão',
         'Financeiro',
         EntityCatalog.financial.icon,
         () => FinancialScreen(api: api),
+        feature: PlanFeature.financial,
       ),
       _NavItem(
         'Gestão',
@@ -313,12 +322,14 @@ class _AppShellState extends State<AppShell> {
         'Relatórios',
         Icons.bar_chart_outlined,
         () => ReportsScreen(api: api),
+        feature: PlanFeature.reports,
       ),
       _NavItem(
         'Gestão',
         'Auditoria',
         EntityCatalog.audit.icon,
         () => EntityScreen(api: api, config: EntityCatalog.audit),
+        feature: PlanFeature.audit,
       ),
     ];
 
@@ -346,7 +357,13 @@ class _AppShellState extends State<AppShell> {
         () => SettingsScreen(controller: widget.controller),
       ),
     );
-    return items;
+    return items
+        .where(
+          (item) =>
+              item.feature == null ||
+              widget.controller.canUsePlanFeature(item.feature!),
+        )
+        .toList();
   }
 
   void _select(int index, {bool closeDrawer = false}) {
@@ -685,12 +702,19 @@ class _AppShellState extends State<AppShell> {
 }
 
 class _NavItem {
-  const _NavItem(this.group, this.label, this.icon, this.builder);
+  const _NavItem(
+    this.group,
+    this.label,
+    this.icon,
+    this.builder, {
+    this.feature,
+  });
 
   final String group;
   final String label;
   final IconData icon;
   final Widget Function() builder;
+  final String? feature;
 }
 
 class _Sidebar extends StatelessWidget {

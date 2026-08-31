@@ -56,6 +56,7 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 builder.Services.AddSingleton<MongoDbContext>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<EntityService>();
+builder.Services.AddScoped<PlanPolicyService>();
 builder.Services.AddScoped<StoreResetService>();
 builder.Services.AddSingleton<EmailService>();
 builder.Services.AddSingleton<RuntimeMetricsService>();
@@ -88,6 +89,10 @@ app.Use(async (context, next) =>
         await next();
     }
     catch (UnauthorizedAccessException exception)
+    {
+        await WriteErrorAsync(context, StatusCodes.Status403Forbidden, exception.Message);
+    }
+    catch (PlanRestrictionException exception)
     {
         await WriteErrorAsync(context, StatusCodes.Status403Forbidden, exception.Message);
     }

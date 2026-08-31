@@ -8,6 +8,7 @@ import '../services/notification_service.dart';
 import '../offline/local_database.dart';
 import 'calculations.dart';
 import 'api_client.dart';
+import 'plan_catalog.dart';
 
 class AppController extends ChangeNotifier {
   AppController(
@@ -50,9 +51,13 @@ class AppController extends ChangeNotifier {
   }
 
   String get planTier =>
-      company?['plan_tier']?.toString().toLowerCase() ?? 'free';
+      PlanCatalog.normalize(company?['plan_tier']?.toString());
+  PlanDefinition get currentPlan =>
+      isSaasOwner ? PlanCatalog.get('enterprise') : PlanCatalog.get(planTier);
+  bool canUsePlanFeature(String feature) =>
+      isSaasOwner || currentPlan.has(feature);
   bool get hasPremiumFeatures =>
-      isSaasOwner || const {'pro', 'premium', 'enterprise'}.contains(planTier);
+      canUsePlanFeature(PlanFeature.localOfflineMode);
   bool get canUseLocalDataMode => entitlements.localOfflineMode;
   bool get needsCompany => isAuthenticated && user?['company_id'] == null;
   bool get canLoginWithBiometrics =>

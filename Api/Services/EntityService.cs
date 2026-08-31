@@ -7,7 +7,7 @@ using MongoDB.Driver;
 
 namespace Gabiru.Api.Services;
 
-public sealed class EntityService(MongoDbContext db)
+public sealed class EntityService(MongoDbContext db, PlanPolicyService planPolicy)
 {
     private static readonly Dictionary<string, string> AllowedEntities = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -52,6 +52,7 @@ public sealed class EntityService(MongoDbContext db)
         int skip,
         CancellationToken cancellationToken)
     {
+        if (!await planPolicy.CanAccessAsync(entityName, user, cancellationToken)) return [];
         var mongoFilter = Builders<EntityRecord>.Filter.Eq(x => x.EntityName, entityName);
         if (!string.Equals(entityName, "Company", StringComparison.Ordinal) &&
             !string.Equals(entityName, "SubscriptionPlan", StringComparison.Ordinal) &&
@@ -72,6 +73,7 @@ public sealed class EntityService(MongoDbContext db)
 
     public async Task<JsonObject?> GetAsync(string entityName, string id, AppUser user, CancellationToken cancellationToken)
     {
+        if (!await planPolicy.CanAccessAsync(entityName, user, cancellationToken)) return null;
         var record = await db.EntityRecords
             .Find(x => x.EntityName == entityName && x.Id == id && x.DeletedAt == null)
             .FirstOrDefaultAsync(cancellationToken);
@@ -98,6 +100,7 @@ public sealed class EntityService(MongoDbContext db)
                 return ToResponse(existing);
             }
         }
+        await planPolicy.EnsureCanCreateAsync(entityName, user, cancellationToken);
         var data = CloneWithoutServerFields(input);
         var record = new EntityRecord
         {
@@ -164,6 +167,7 @@ public sealed class EntityService(MongoDbContext db)
             .FirstOrDefaultAsync(cancellationToken);
         if (record is null || !CanWrite(record, user)) return null;
         if (entityName is "SubscriptionPlan" or "AppVersion") EnsureSaasOwner(user);
+        await planPolicy.EnsureCanModifyAsync(entityName, user, cancellationToken);
 
         var clientMutationId = input["_client_mutation_id"]?.ToString();
         if (!string.IsNullOrWhiteSpace(clientMutationId) &&
@@ -182,6 +186,23 @@ public sealed class EntityService(MongoDbContext db)
             if (pair.Key == "company_id") continue;
             if (entityName == "Company" && !isSaasOwner && pair.Key is "members" or "access_status" or "plan_tier") continue;
             data[pair.Key] = pair.Value?.DeepClone();
+        }
+
+        if (entityName == "Company" && isSaasOwner && patch["plan_tier"] is not null)
+        {
+            data["plan_tier"] = PlanCatalog.Normalize(patch["plan_tier"]?.ToString());
+        }
+
+        if (entityName == "Company" && isSaasOwner)
+        {
+            var selectedPlan = PlanCatalog.Get(data["plan_tier"]?.ToString());
+            var memberCount = (data["members"] as JsonArray)?.Count ?? 0;
+            if (selectedPlan.MaxUsers is int maxUsers && memberCount > maxUsers)
+            {
+                throw new PlanRestrictionException(
+                    $"O plano {selectedPlan.Name} permite até {maxUsers} usuário(s). " +
+                    $"A empresa possui {memberCount}. Remova membros antes de alterar o plano.");
+            }
         }
 
         if (entityName == "Company" && !isSaasOwner)
@@ -262,12 +283,19 @@ public sealed class EntityService(MongoDbContext db)
         CancellationToken cancellationToken)
     {
         if (user.CompanyId is null) return [];
+        var plan = await planPolicy.GetForUserAsync(user, cancellationToken);
+        var accessibleEntities = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entityName in AllowedEntities.Values.Distinct(StringComparer.Ordinal))
+        {
+            if (user.DonoDoSaas || PlanPolicyService.CanAccess(plan, entityName))
+                accessibleEntities.Add(entityName);
+        }
         var records = await db.EntityRecords
             .Find(x => x.CompanyId == user.CompanyId && x.UpdatedDate > since)
             .SortBy(x => x.UpdatedDate)
             .Limit(5000)
             .ToListAsync(cancellationToken);
-        return records.Where(x => CanRead(x, user)).Select(record =>
+        return records.Where(x => accessibleEntities.Contains(x.EntityName) && CanRead(x, user)).Select(record =>
         {
             var response = ToResponse(record);
             response["entity"] = record.EntityName;

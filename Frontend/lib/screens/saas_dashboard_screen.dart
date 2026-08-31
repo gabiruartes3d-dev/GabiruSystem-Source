@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/api_client.dart';
 import '../core/formatters.dart';
+import '../core/plan_catalog.dart';
 import '../widgets/data_bar_chart.dart';
 import '../widgets/feedback.dart';
 import '../widgets/metric_card.dart';
@@ -14,17 +15,12 @@ class SaasDashboardScreen extends StatefulWidget {
 }
 
 class _SaasDashboardScreenState extends State<SaasDashboardScreen> {
-  static const _prices = {
-    'free': 0.0,
-    'starter': 49.9,
-    'pro': 99.9,
-    'enterprise': 249.9,
+  static final _prices = {
+    for (final entry in PlanCatalog.all.entries)
+      entry.key: entry.value.monthlyPrice,
   };
-  static const _labels = {
-    'free': 'Gratuito',
-    'starter': 'Starter',
-    'pro': 'Profissional',
-    'enterprise': 'Enterprise',
+  static final _labels = {
+    for (final entry in PlanCatalog.all.entries) entry.key: entry.value.name,
   };
   bool _loading = true;
   List<Map<String, dynamic>> _companies = [];
@@ -53,12 +49,18 @@ class _SaasDashboardScreenState extends State<SaasDashboardScreen> {
         .where((e) => (e['access_status'] ?? 'active') == 'active')
         .length;
     final paid = _companies
-        .where((e) => (e['plan_tier'] ?? 'free') != 'free')
+        .where(
+          (e) =>
+              (e['plan_tier'] ?? 'free') != 'free' &&
+              (e['access_status'] ?? 'active') == 'active',
+        )
         .length;
-    final mrr = _companies.fold<double>(
-      0,
-      (s, e) => s + (_prices[e['plan_tier'] ?? 'free'] ?? 0),
-    );
+    final mrr = _companies
+        .where((e) => (e['access_status'] ?? 'active') == 'active')
+        .fold<double>(
+          0,
+          (s, e) => s + (_prices[e['plan_tier'] ?? 'free'] ?? 0),
+        );
     final now = DateTime.now();
     final newThisMonth = _companies.where((e) {
       final d = DateTime.tryParse(e['created_date']?.toString() ?? '');
@@ -86,7 +88,11 @@ class _SaasDashboardScreenState extends State<SaasDashboardScreen> {
     final distribution = <String, double>{
       for (final key in _labels.keys)
         key: _companies
-            .where((e) => (e['plan_tier'] ?? 'free') == key)
+            .where(
+              (e) =>
+                  (e['plan_tier'] ?? 'free') == key &&
+                  (e['access_status'] ?? 'active') == 'active',
+            )
             .length
             .toDouble(),
     };
@@ -247,6 +253,10 @@ class _SaasDashboardScreenState extends State<SaasDashboardScreen> {
                                 .map(
                                   (month) => _companies
                                       .where((e) {
+                                        if ((e['access_status'] ?? 'active') !=
+                                            'active') {
+                                          return false;
+                                        }
                                         final d = DateTime.tryParse(
                                           e['created_date']?.toString() ?? '',
                                         );

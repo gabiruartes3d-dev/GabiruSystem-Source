@@ -505,6 +505,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
       ),
       const SizedBox(height: 22),
+      _PlanSummary(controller: widget.controller),
+      const SizedBox(height: 16),
       LayoutBuilder(
         builder: (context, constraints) {
           final profile = Card(
@@ -915,6 +917,78 @@ class _StoreDangerPanel extends StatelessWidget {
                 label: Text(formatting ? 'Formatando...' : 'Formatar sistema'),
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PlanSummary extends StatelessWidget {
+  const _PlanSummary({required this.controller});
+
+  final AppController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final plan = controller.currentPlan;
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      color: scheme.primaryContainer.withValues(alpha: .45),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.workspace_premium_outlined, color: scheme.primary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Plano ${plan.name}',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                Text(
+                  plan.monthlyPrice == 0
+                      ? 'Grátis'
+                      : 'R\$ ${plan.monthlyPrice.toStringAsFixed(2).replaceAll('.', ',')}/mês',
+                  style: TextStyle(
+                    color: scheme.primary,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              plan.description,
+              style: TextStyle(color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: plan.highlights
+                  .map(
+                    (item) => Chip(
+                      avatar: const Icon(Icons.check_circle_outline, size: 17),
+                      label: Text(item),
+                    ),
+                  )
+                  .toList(),
+            ),
+            if (!controller.isSaasOwner && plan.tier != 'enterprise') ...[
+              const SizedBox(height: 10),
+              Text(
+                'A alteração do plano é feita pelo administrador do SaaS.',
+                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+              ),
+            ],
           ],
         ),
       ),

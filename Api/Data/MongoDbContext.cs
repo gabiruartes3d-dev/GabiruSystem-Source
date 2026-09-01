@@ -36,6 +36,7 @@ public sealed class MongoDbContext
     public IMongoCollection<VerificationCode> VerificationCodes => database.GetCollection<VerificationCode>("verification_codes");
     public IMongoCollection<PasswordResetToken> PasswordResetTokens => database.GetCollection<PasswordResetToken>("password_reset_tokens");
     public IMongoCollection<OAuthState> OAuthStates => database.GetCollection<OAuthState>("oauth_states");
+    public IMongoCollection<SaasPayment> SaasPayments => database.GetCollection<SaasPayment>("saas_payments");
     public IMongoCollection<EntityRecord> EntityRecords => database.GetCollection<EntityRecord>("entity_records");
     public IMongoCollection<SystemMigration> SystemMigrations => database.GetCollection<SystemMigration>("system_migrations");
 
@@ -105,6 +106,25 @@ public sealed class MongoDbContext
             new CreateIndexModel<OAuthState>(
                 Builders<OAuthState>.IndexKeys.Ascending(x => x.ExpiresAt),
                 new CreateIndexOptions { ExpireAfter = TimeSpan.Zero, Name = "ttl_oauth_state_expires_at" })
+        ], cancellationToken);
+
+        await SaasPayments.Indexes.CreateManyAsync(
+        [
+            new CreateIndexModel<SaasPayment>(
+                Builders<SaasPayment>.IndexKeys.Ascending(x => x.ProviderPaymentId),
+                new CreateIndexOptions { Unique = true, Sparse = true, Name = "ux_saas_payments_provider_id" }),
+            new CreateIndexModel<SaasPayment>(
+                Builders<SaasPayment>.IndexKeys.Ascending(x => x.CompanyId).Descending(x => x.CreatedDate),
+                new CreateIndexOptions { Name = "ix_saas_payments_company_created" }),
+            new CreateIndexModel<SaasPayment>(
+                Builders<SaasPayment>.IndexKeys
+                    .Ascending(x => x.CompanyId)
+                    .Ascending(x => x.Status)
+                    .Descending(x => x.CreatedDate),
+                new CreateIndexOptions { Name = "ix_saas_payments_company_status_created" }),
+            new CreateIndexModel<SaasPayment>(
+                Builders<SaasPayment>.IndexKeys.Ascending(x => x.ProcessedWebhookEventId),
+                new CreateIndexOptions { Unique = true, Sparse = true, Name = "ux_saas_payments_webhook_event" })
         ], cancellationToken);
 
         await EntityRecords.Indexes.CreateManyAsync(

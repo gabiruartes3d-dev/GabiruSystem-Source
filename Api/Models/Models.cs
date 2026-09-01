@@ -75,6 +75,31 @@ public sealed class OAuthState
     public DateTime ExpiresAt { get; set; }
 }
 
+public sealed class SaasPayment
+{
+    [BsonId]
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public required string CompanyId { get; set; }
+    public required string UserId { get; set; }
+    public required string PlanTier { get; set; }
+    public decimal Amount { get; set; }
+    public string Status { get; set; } = "PENDING";
+    [BsonIgnoreIfNull]
+    public string? ProviderPaymentId { get; set; }
+    [BsonIgnoreIfNull]
+    public string? ProviderCustomerId { get; set; }
+    [BsonIgnoreIfNull]
+    public string? ProcessedWebhookEventId { get; set; }
+    [BsonIgnoreIfNull]
+    public DateTime? DueDate { get; set; }
+    [BsonIgnoreIfNull]
+    public DateTime? PlanExpiresAt { get; set; }
+    public DateTime CreatedDate { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedDate { get; set; } = DateTime.UtcNow;
+    [BsonIgnoreIfNull]
+    public DateTime? PaidAt { get; set; }
+}
+
 public sealed class EntityRecord
 {
     [BsonId]
@@ -102,3 +127,4 @@ public sealed record ResetPasswordRequest(string ResetToken, string NewPassword)
 public sealed record EntityFilterRequest(JsonObject? Query, string? Sort, int? Limit, int? Skip);
 public sealed record OfflineLicenseRequest(string DeviceId);
 public sealed record StoreFormatRequest(string CompanyId, string Confirmation);
+public sealed record CreateAsaasPixRequest(string PlanTier, string CpfCnpj);

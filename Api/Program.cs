@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using System.Threading.RateLimiting;
 using Gabiru.Api.Data;
 using Gabiru.Api.Models;
 using Gabiru.Api.Services;
@@ -63,11 +64,35 @@ builder.Services.AddSingleton<RuntimeMetricsService>();
 builder.Services.AddSingleton<OfflineLicenseService>();
 builder.Services.AddSingleton<AzureManagementService>();
 builder.Services.AddHttpClient();
+builder.Services.AddScoped<AsaasService>();
+builder.Services.AddScoped<PlanPricingService>();
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
     ?? ["http://localhost:5173", "http://127.0.0.1:5173"];
 builder.Services.AddCors(options => options.AddPolicy("frontend", policy =>
     policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod()));
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(
+        $"auth:{context.Connection.RemoteIpAddress}",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 12,
+            Window = TimeSpan.FromMinutes(5),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        }));
+    options.AddPolicy("payment", context => RateLimitPartition.GetFixedWindowLimiter(
+        $"payment:{context.Connection.RemoteIpAddress}",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 4,
+            Window = TimeSpan.FromMinutes(10),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        }));
+});
 
 var app = builder.Build();
 if (migratedDataFiles > 0)
@@ -144,11 +169,21 @@ app.Use(async (context, next) =>
     }
 });
 
+app.UseHttpsRedirection();
 app.UseCors("frontend");
+app.UseRateLimiter();
 app.UseStaticFiles(new StaticFileOptions
 {
     FileProvider = new PhysicalFileProvider(uploadsDirectory),
-    RequestPath = "/uploads"
+    RequestPath = "/uploads",
+    OnPrepareResponse = context =>
+    {
+        context.Context.Response.Headers.Append("X-Content-Type-Options", "nosniff");
+        var extension = Path.GetExtension(context.File.Name);
+        if (!new[] { ".jpg", ".jpeg", ".png", ".webp", ".gif" }
+                .Contains(extension, StringComparer.OrdinalIgnoreCase))
+            context.Context.Response.Headers.Append("Content-Disposition", "attachment");
+    }
 });
 var apkContentTypeProvider = new FileExtensionContentTypeProvider();
 apkContentTypeProvider.Mappings[".apk"] = "application/vnd.android.package-archive";
@@ -166,6 +201,215 @@ await using (var scope = app.Services.CreateAsyncScope())
 }
 
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok", service = "Gabiru.Api" }));
+
+app.MapGet("/api/saas/plans", async (
+    HttpContext context,
+    AuthService authService,
+    PlanPricingService pricing,
+    CancellationToken cancellationToken) =>
+{
+    var user = await authService.GetCurrentUserAsync(context, cancellationToken);
+    if (user is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    var prices = await pricing.GetAllAsync(cancellationToken);
+    return Results.Ok(PlanCatalog.All.Values.Select(plan =>
+    {
+        var price = prices[plan.Tier];
+        return new
+        {
+            tier = plan.Tier,
+            listPrice = price.ListPrice,
+            discount = price.Discount,
+            finalPrice = price.FinalPrice,
+            discountLabel = price.DiscountLabel,
+            available = price.Available
+        };
+    }));
+});
+
+var asaasPayments = app.MapGroup("/api/payments/asaas");
+asaasPayments.MapGet("/status", async (
+    HttpContext context,
+    AuthService authService,
+    MongoDbContext db,
+    AsaasService asaas,
+    CancellationToken cancellationToken) =>
+{
+    var user = await authService.GetCurrentUserAsync(context, cancellationToken);
+    if (user is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    SaasPayment? latest = null;
+    if (!string.IsNullOrWhiteSpace(user.CompanyId))
+    {
+        latest = await db.SaasPayments.Find(x => x.CompanyId == user.CompanyId)
+            .SortByDescending(x => x.CreatedDate)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+    return Results.Ok(new
+    {
+        configured = asaas.IsConfigured,
+        provider = "Asaas",
+        payment = latest is null ? null : PublicAsaasPayment(latest)
+    });
+});
+
+asaasPayments.MapPost("/pix", async (
+    HttpContext context,
+    CreateAsaasPixRequest request,
+    AuthService authService,
+    MongoDbContext db,
+    AsaasService asaas,
+    PlanPricingService planPricing,
+    CancellationToken cancellationToken) =>
+{
+    var user = await authService.GetCurrentUserAsync(context, cancellationToken);
+    if (user is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    if (user.DonoDoSaas) return Error(StatusCodes.Status400BadRequest, "A conta administradora não precisa contratar um plano.");
+    if (string.IsNullOrWhiteSpace(user.CompanyId)) return Error(StatusCodes.Status400BadRequest, "Sua conta ainda não está vinculada a uma empresa.");
+
+    var plan = PlanCatalog.Get(request.PlanTier);
+    if (plan.Tier == "free") return Error(StatusCodes.Status400BadRequest, "Selecione um plano pago.");
+    var cpfCnpj = Regex.Replace(request.CpfCnpj ?? string.Empty, @"\D", string.Empty);
+    if (!IsValidCpfCnpj(cpfCnpj))
+        return Error(StatusCodes.Status400BadRequest, "Informe um CPF ou CNPJ válido para gerar a cobrança PIX.");
+    var price = await planPricing.GetAsync(plan.Tier, cancellationToken);
+    if (!price.Available) return Error(StatusCodes.Status400BadRequest, "Este plano não está disponível para contratação no momento.");
+
+    var existingPending = await db.SaasPayments.Find(x =>
+            x.CompanyId == user.CompanyId &&
+            x.Status == "PENDING" &&
+            x.ProviderPaymentId != null &&
+            x.CreatedDate >= DateTime.UtcNow.AddDays(-8))
+        .SortByDescending(x => x.CreatedDate)
+        .FirstOrDefaultAsync(cancellationToken);
+    if (existingPending?.ProviderPaymentId is { Length: > 0 } existingPaymentId)
+    {
+        var existingCharge = await asaas.GetPixChargeAsync(existingPaymentId, cancellationToken);
+        existingPending.DueDate = DateTime.TryParse(existingCharge.DueDate, out var existingDueDate)
+            ? existingDueDate.Date
+            : existingPending.DueDate;
+        existingPending.UpdatedDate = DateTime.UtcNow;
+        await db.SaasPayments.ReplaceOneAsync(x => x.Id == existingPending.Id, existingPending, cancellationToken: cancellationToken);
+        return Results.Ok(new
+        {
+            payment = PublicAsaasPayment(existingPending),
+            pix = new
+            {
+                copyPaste = existingCharge.Payload,
+                encodedImage = existingCharge.EncodedImage,
+                invoiceUrl = existingCharge.InvoiceUrl,
+                dueDate = existingCharge.DueDate,
+                reused = true
+            }
+        });
+    }
+
+    var payment = new SaasPayment
+    {
+        CompanyId = user.CompanyId,
+        UserId = user.Id,
+        PlanTier = plan.Tier,
+        Amount = price.FinalPrice
+    };
+    await db.SaasPayments.InsertOneAsync(payment, cancellationToken: cancellationToken);
+    try
+    {
+        var charge = await asaas.CreatePixChargeAsync(user, payment, cpfCnpj, cancellationToken);
+        payment.ProviderCustomerId = charge.CustomerId;
+        payment.ProviderPaymentId = charge.PaymentId;
+        payment.DueDate = DateTime.TryParse(charge.DueDate, out var dueDate) ? dueDate.Date : null;
+        payment.UpdatedDate = DateTime.UtcNow;
+        await db.SaasPayments.ReplaceOneAsync(x => x.Id == payment.Id, payment, cancellationToken: cancellationToken);
+        return Results.Ok(new
+        {
+            payment = PublicAsaasPayment(payment),
+            pix = new
+            {
+                copyPaste = charge.Payload,
+                encodedImage = charge.EncodedImage,
+                invoiceUrl = charge.InvoiceUrl,
+                dueDate = charge.DueDate
+            }
+        });
+    }
+    catch
+    {
+        await db.SaasPayments.DeleteOneAsync(x => x.Id == payment.Id, cancellationToken);
+        throw;
+    }
+}).RequireRateLimiting("payment");
+
+asaasPayments.MapPost("/webhook", async (
+    HttpContext context,
+    MongoDbContext db,
+    CancellationToken cancellationToken) =>
+{
+    var expectedToken = builder.Configuration["Asaas:WebhookToken"]?.Trim();
+    var receivedToken = context.Request.Headers["asaas-access-token"].ToString();
+    if (string.IsNullOrWhiteSpace(expectedToken) ||
+        !CryptographicOperations.FixedTimeEquals(
+            System.Text.Encoding.UTF8.GetBytes(expectedToken),
+            System.Text.Encoding.UTF8.GetBytes(receivedToken)))
+        return Error(StatusCodes.Status401Unauthorized, "Webhook não autorizado.");
+
+    var body = await JsonNode.ParseAsync(context.Request.Body, cancellationToken: cancellationToken) as JsonObject;
+    if (body is null) return Error(StatusCodes.Status400BadRequest, "Webhook inválido.");
+    var eventId = body["id"]?.ToString();
+    var eventName = body["event"]?.ToString();
+    var providerPaymentId = body["payment"]?["id"]?.ToString();
+    if (string.IsNullOrWhiteSpace(eventId) || string.IsNullOrWhiteSpace(providerPaymentId))
+        return Results.Ok(new { ignored = true });
+
+    var payment = await db.SaasPayments.Find(x => x.ProviderPaymentId == providerPaymentId)
+        .FirstOrDefaultAsync(cancellationToken);
+    if (payment is null || payment.ProcessedWebhookEventId == eventId)
+        return Results.Ok(new { received = true });
+
+    if (eventName is "PAYMENT_RECEIVED" or "PAYMENT_CONFIRMED")
+    {
+        if (string.IsNullOrWhiteSpace(payment.ProviderPaymentId))
+            return Error(StatusCodes.Status400BadRequest, "Cobrança sem identificador do provedor.");
+        var providerPayment = await context.RequestServices
+            .GetRequiredService<AsaasService>()
+            .GetPaymentAsync(payment.ProviderPaymentId, cancellationToken);
+        if (providerPayment.Id != payment.ProviderPaymentId ||
+            providerPayment.BillingType != "PIX" ||
+            providerPayment.Status is not ("RECEIVED" or "CONFIRMED") ||
+            Math.Abs(providerPayment.Value - payment.Amount) > 0.01m)
+        {
+            app.Logger.LogWarning(
+                "Webhook Asaas rejeitado para pagamento {PaymentId}: status {Status}, tipo {BillingType}, valor {Value}.",
+                payment.Id,
+                providerPayment.Status,
+                providerPayment.BillingType,
+                providerPayment.Value);
+            return Error(StatusCodes.Status400BadRequest, "A cobrança não foi confirmada pelo Asaas.");
+        }
+        var company = await db.EntityRecords.Find(x => x.EntityName == "Company" && x.Id == payment.CompanyId && x.DeletedAt == null)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (company is not null)
+        {
+            var data = JsonNode.Parse(company.DataJson) as JsonObject ?? new JsonObject();
+            data["plan_tier"] = payment.PlanTier;
+            data["plan_payment_provider"] = "asaas";
+            data["plan_paid_at"] = DateTime.UtcNow.ToString("O");
+            data["plan_expires_at"] = DateTime.UtcNow.AddMonths(1).ToString("O");
+            company.DataJson = data.ToJsonString();
+            company.UpdatedDate = DateTime.UtcNow;
+            await db.EntityRecords.ReplaceOneAsync(x => x.Id == company.Id, company, cancellationToken: cancellationToken);
+        }
+        payment.Status = "CONFIRMED";
+        payment.PaidAt = DateTime.UtcNow;
+        payment.PlanExpiresAt = DateTime.UtcNow.AddMonths(1);
+        payment.DueDate = providerPayment.DueDate;
+    }
+    else if (eventName is "PAYMENT_OVERDUE" or "PAYMENT_DELETED" or "PAYMENT_REFUNDED")
+    {
+        payment.Status = eventName.Replace("PAYMENT_", string.Empty);
+    }
+    payment.ProcessedWebhookEventId = eventId;
+    payment.UpdatedDate = DateTime.UtcNow;
+    await db.SaasPayments.ReplaceOneAsync(x => x.Id == payment.Id, payment, cancellationToken: cancellationToken);
+    return Results.Ok(new { received = true });
+});
 
 app.MapGet("/api/app/version", async (
     HttpContext context,
@@ -433,7 +677,7 @@ app.MapDelete("/api/saas/companies/{companyId}", async (
     return Results.Ok(result);
 });
 
-var auth = app.MapGroup("/api/auth");
+var auth = app.MapGroup("/api/auth").RequireRateLimiting("auth");
 
 auth.MapPost("/register", async (
     RegisterRequest request,
@@ -1172,8 +1416,40 @@ app.MapPost("/api/functions/uploadToOneDrive", async (
 
 app.Run();
 
+static object PublicAsaasPayment(SaasPayment payment) => new
+{
+    id = payment.Id,
+    planTier = payment.PlanTier,
+    amount = payment.Amount,
+    status = payment.Status,
+    dueDate = payment.DueDate ?? payment.CreatedDate.AddDays(7),
+    paidAt = payment.PaidAt,
+    createdDate = payment.CreatedDate
+};
+
 static IResult Error(int statusCode, string message) =>
     Results.Json(new { error = message, message }, statusCode: statusCode);
+
+static bool IsValidCpfCnpj(string value)
+{
+    if (value.Length is not (11 or 14) || value.Distinct().Count() == 1) return false;
+    var digits = value.Select(character => character - '0').ToArray();
+    if (value.Length == 11)
+    {
+        var first = Enumerable.Range(0, 9).Sum(index => digits[index] * (10 - index));
+        var firstDigit = first % 11 < 2 ? 0 : 11 - first % 11;
+        var second = Enumerable.Range(0, 10).Sum(index => digits[index] * (11 - index));
+        var secondDigit = second % 11 < 2 ? 0 : 11 - second % 11;
+        return digits[9] == firstDigit && digits[10] == secondDigit;
+    }
+    var firstWeights = new[] { 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2 };
+    var firstSum = firstWeights.Select((weight, index) => weight * digits[index]).Sum();
+    var firstCheck = firstSum % 11 < 2 ? 0 : 11 - firstSum % 11;
+    var secondWeights = new[] { 6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2 };
+    var secondSum = secondWeights.Select((weight, index) => weight * digits[index]).Sum();
+    var secondCheck = secondSum % 11 < 2 ? 0 : 11 - secondSum % 11;
+    return digits[12] == firstCheck && digits[13] == secondCheck;
+}
 
 static async Task WriteErrorAsync(HttpContext context, int statusCode, string message)
 {
@@ -1321,8 +1597,17 @@ static async Task<(string StoredName, string RelativePath)> SaveUploadedFileAsyn
 static string AbsoluteUploadUrl(HttpContext context, string relativePath) =>
     $"{context.Request.Scheme}://{context.Request.Host}/uploads/{relativePath.Replace('\\', '/')}";
 
-static JsonObject AppVersionData(EntityRecord record) =>
-    JsonNode.Parse(record.DataJson) as JsonObject ?? new JsonObject();
+static JsonObject AppVersionData(EntityRecord record)
+{
+    try
+    {
+        return JsonNode.Parse(record.DataJson) as JsonObject ?? new JsonObject();
+    }
+    catch (JsonException)
+    {
+        return new JsonObject();
+    }
+}
 
 static int AppVersionCode(EntityRecord record) =>
     int.TryParse(AppVersionData(record)["version_code"]?.ToString(), out var value) ? value : 0;

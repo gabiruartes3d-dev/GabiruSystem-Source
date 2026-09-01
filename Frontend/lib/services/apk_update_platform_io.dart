@@ -91,15 +91,12 @@ class ApkUpdatePlatform {
 
     var downloaded = await partial.exists() ? await partial.length() : 0;
     final request = http.Request('GET', uri)
-      ..followRedirects = false
-      ..maxRedirects = 0;
+      // GitHub Releases redireciona o arquivo para um endereço temporário.
+      // A integridade continua protegida pela checagem SHA-256 ao término.
+      ..followRedirects = true
+      ..maxRedirects = 5;
     if (downloaded > 0) request.headers['Range'] = 'bytes=$downloaded-';
     final response = await request.send().timeout(const Duration(seconds: 30));
-    if (response.isRedirect) {
-      throw const HttpException(
-        'Redirecionamentos de download não são aceitos.',
-      );
-    }
     if (response.statusCode != HttpStatus.ok &&
         response.statusCode != HttpStatus.partialContent) {
       throw HttpException(

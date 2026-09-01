@@ -150,7 +150,12 @@ public sealed class PlanPolicyService(MongoDbContext db)
             .Find(x => x.EntityName == "Company" && x.Id == user.CompanyId && x.DeletedAt == null)
             .FirstOrDefaultAsync(cancellationToken);
         var data = company is null ? null : JsonNode.Parse(company.DataJson) as JsonObject;
-        return PlanCatalog.Get(data?["plan_tier"]?.ToString());
+        var paidTier = PlanCatalog.Normalize(data?["plan_tier"]?.ToString());
+        if (paidTier != "free" &&
+            DateTime.TryParse(data?["plan_expires_at"]?.ToString(), out var expiresAt) &&
+            expiresAt.ToUniversalTime() <= DateTime.UtcNow)
+            return PlanCatalog.All["free"];
+        return PlanCatalog.Get(paidTier);
     }
 
     public async Task EnsureCanCreateAsync(

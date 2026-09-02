@@ -99,8 +99,12 @@ class AppUpdateService extends ChangeNotifier {
   bool _pollingDownload = false;
   String downloadStatus = '';
 
+  static const _playStoreDistribution = bool.fromEnvironment('PLAY_STORE');
+
   bool get supported =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+      !_playStoreDistribution &&
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.android;
   bool get hasUpdate =>
       available != null && available!.versionCode > installedVersionCode;
   bool get mandatory =>
@@ -128,6 +132,11 @@ class AppUpdateService extends ChangeNotifier {
   }
 
   Future<AppVersionInfo?> check({bool force = false}) async {
+    if (_playStoreDistribution) {
+      available = null;
+      phase = AppUpdatePhase.current;
+      return null;
+    }
     if (!api.isOnline) return available;
     if (!force &&
         lastCheck != null &&

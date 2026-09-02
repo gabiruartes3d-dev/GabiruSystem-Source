@@ -21,6 +21,7 @@ public sealed class EntityService(MongoDbContext db, PlanPolicyService planPolic
         ["FinancialEntry"] = "FinancialEntry",
         ["FixedCost"] = "FixedCost",
         ["InventoryItem"] = "InventoryItem",
+        ["ShoppingListItem"] = "ShoppingListItem",
         ["MaintenanceTask"] = "MaintenanceTask",
         ["MarketplaceFee"] = "MarketplaceFee",
         ["CustomerOrder"] = "CustomerOrder",

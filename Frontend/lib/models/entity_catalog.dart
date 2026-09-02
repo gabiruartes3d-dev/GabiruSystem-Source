@@ -927,6 +927,80 @@ abstract final class EntityCatalog {
     displayFields: ['category', 'quantity', 'unit', 'min_quantity', 'location'],
   );
 
+  static const shoppingList = EntityConfig(
+    entity: 'ShoppingListItem',
+    title: 'Lista de Compras',
+    singular: 'item de compra',
+    icon: Icons.shopping_cart_checkout_outlined,
+    fields: [
+      FieldSpec('name', 'Item', required: true),
+      FieldSpec(
+        'category',
+        'Categoria',
+        kind: FieldKind.select,
+        options: {
+          'filament': 'Filamentos',
+          'accessory': 'Acessórios',
+          'packaging': 'Embalagens',
+          'spare_part': 'Peças de reposição',
+          'tool': 'Ferramentas',
+          'other': 'Outros',
+        },
+        defaultValue: 'filament',
+      ),
+      FieldSpec(
+        'quantity',
+        'Quantidade',
+        kind: FieldKind.number,
+        defaultValue: 1,
+      ),
+      FieldSpec('unit', 'Unidade', defaultValue: 'un'),
+      FieldSpec(
+        'estimated_cost',
+        'Custo estimado',
+        kind: FieldKind.number,
+      ),
+      FieldSpec(
+        'period',
+        'Época ou período',
+        helper: 'Ex.: Natal 2026, alta temporada ou janeiro.',
+      ),
+      FieldSpec(
+        'priority',
+        'Prioridade',
+        kind: FieldKind.select,
+        options: {
+          'low': 'Baixa',
+          'normal': 'Normal',
+          'high': 'Alta',
+          'urgent': 'Urgente',
+        },
+        defaultValue: 'normal',
+      ),
+      FieldSpec(
+        'status',
+        'Situação',
+        kind: FieldKind.select,
+        options: {
+          'pending': 'Pendente',
+          'purchased': 'Comprado',
+          'cancelled': 'Cancelado',
+        },
+        defaultValue: 'pending',
+      ),
+      FieldSpec('supplier', 'Fornecedor'),
+      FieldSpec('notes', 'Observações', kind: FieldKind.multiline),
+    ],
+    displayFields: [
+      'category',
+      'quantity',
+      'unit',
+      'period',
+      'priority',
+      'status',
+    ],
+  );
+
   static const maintenance = EntityConfig(
     entity: 'MaintenanceTask',
     title: 'Manutenção',
@@ -1105,6 +1179,7 @@ abstract final class EntityCatalog {
     marketplaceFees,
     financial,
     inventory,
+    shoppingList,
     maintenance,
     audit,
     companies,

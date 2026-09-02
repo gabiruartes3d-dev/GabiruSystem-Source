@@ -318,6 +318,12 @@ class _AppShellState extends State<AppShell> {
       ),
       _NavItem(
         'Gestão',
+        'Lista de Compras',
+        EntityCatalog.shoppingList.icon,
+        () => EntityScreen(api: api, config: EntityCatalog.shoppingList),
+      ),
+      _NavItem(
+        'Gestão',
         'Relatórios',
         Icons.bar_chart_outlined,
         () => ReportsScreen(api: api),
@@ -479,6 +485,18 @@ class _AppShellState extends State<AppShell> {
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: ListTile(
                   leading: const CircleAvatar(
+                    backgroundColor: Colors.teal,
+                    foregroundColor: Colors.white,
+                    child: Icon(Icons.shopping_cart_checkout_outlined, size: 18),
+                  ),
+                  title: const Text('Novo Item de Compra'),
+                  onTap: () => Navigator.pop(context, 'shopping_list'),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: ListTile(
+                  leading: const CircleAvatar(
                     backgroundColor: Colors.green,
                     foregroundColor: Colors.white,
                     child: Icon(Icons.people_outline, size: 18),
@@ -521,11 +539,14 @@ class _AppShellState extends State<AppShell> {
       }
       if (action == 'client' ||
           action == 'supply' ||
+          action == 'shopping_list' ||
           action == 'customer_order') {
         final config = action == 'client'
             ? EntityCatalog.clients
             : action == 'supply'
             ? EntityCatalog.supplies
+            : action == 'shopping_list'
+            ? EntityCatalog.shoppingList
             : EntityCatalog.customerOrders;
         final values = await EntityFormDialog.show(context, config);
         if (values == null || !mounted) return;
@@ -537,6 +558,8 @@ class _AppShellState extends State<AppShell> {
                 ? 'Cliente'
                 : action == 'supply'
                 ? 'Insumo'
+                : action == 'shopping_list'
+                ? 'Item de compra'
                 : 'Pedido'} cadastrado com sucesso.',
           );
         }

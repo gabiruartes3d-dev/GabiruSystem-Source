@@ -45,7 +45,9 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
-  int _selected = 0;
+  // No celular, o ponto de entrada é o menu visual. As telas são abertas a
+  // partir dele e o botão físico Voltar retorna para cá.
+  int _selected = -1;
   int? _shownUpdateCode;
 
   @override
@@ -368,6 +370,8 @@ class _AppShellState extends State<AppShell> {
     if (closeDrawer) Navigator.pop(context);
   }
 
+  void _openMobileMenu() => setState(() => _selected = -1);
+
   void _selectLabel(String label) {
     final index = _items.indexWhere((item) => item.label == label);
     if (index >= 0) _select(index);
@@ -563,19 +567,30 @@ class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     final items = _items;
-    if (_selected >= items.length) _selected = 0;
-    final selected = items[_selected];
+    if (_selected >= items.length) _selected = -1;
+    final selected = _selected >= 0 ? items[_selected] : null;
     final content = KeyedSubtree(
-      key: ValueKey('${selected.group}-${selected.label}'),
-      child: selected.builder(),
+      key: selected == null
+          ? const ValueKey('mobile-start-menu')
+          : ValueKey('${selected.group}-${selected.label}'),
+      child:
+          selected?.builder() ??
+          _MobileStartMenu(
+            items: items,
+            onSelect: _select,
+            companyName:
+                widget.controller.company?['name']?.toString() ?? 'Gabiru',
+          ),
     );
 
     final shell = LayoutBuilder(
       builder: (context, constraints) {
         final desktop = constraints.maxWidth >= 1024;
         if (desktop) {
+          final desktopSelected = _selected < 0 ? 0 : _selected;
+          final desktopItem = items[desktopSelected];
           return Scaffold(
-            floatingActionButton: _showQuickAdd(selected.label)
+            floatingActionButton: _showQuickAdd(desktopItem.label)
                 ? FloatingActionButton(
                     onPressed: _openQuickAdd,
                     tooltip: 'Ações rápidas',
@@ -588,7 +603,7 @@ class _AppShellState extends State<AppShell> {
                   width: 256,
                   child: _Sidebar(
                     items: items,
-                    selected: _selected,
+                    selected: desktopSelected,
                     onSelect: _select,
                   ),
                 ),
@@ -602,7 +617,16 @@ class _AppShellState extends State<AppShell> {
                         onKeyboardHelp: () =>
                             showKeyboardShortcutsDialog(context),
                       ),
-                      Expanded(child: content),
+                      Expanded(
+                        child: _selected < 0
+                            ? KeyedSubtree(
+                                key: ValueKey(
+                                  '${desktopItem.group}-${desktopItem.label}',
+                                ),
+                                child: desktopItem.builder(),
+                              )
+                            : content,
+                      ),
                     ],
                   ),
                 ),
@@ -612,7 +636,8 @@ class _AppShellState extends State<AppShell> {
         }
 
         return Scaffold(
-          floatingActionButton: _showQuickAdd(selected.label)
+          floatingActionButton:
+              selected != null && _showQuickAdd(selected.label)
               ? FloatingActionButton(
                   onPressed: _openQuickAdd,
                   tooltip: 'Ações rápidas',
@@ -620,7 +645,14 @@ class _AppShellState extends State<AppShell> {
                 )
               : null,
           appBar: AppBar(
-            title: Text(selected.label),
+            leading: selected == null
+                ? null
+                : IconButton(
+                    tooltip: 'Voltar ao menu',
+                    onPressed: _openMobileMenu,
+                    icon: const Icon(Icons.arrow_back),
+                  ),
+            title: Text(selected?.label ?? 'Menu'),
             bottom: const PreferredSize(
               preferredSize: Size.fromHeight(1),
               child: Divider(height: 1),
@@ -657,7 +689,7 @@ class _AppShellState extends State<AppShell> {
             child: SafeArea(
               child: _Sidebar(
                 items: items,
-                selected: _selected,
+                selected: _selected < 0 ? 0 : _selected,
                 onSelect: (index) => _select(index, closeDrawer: true),
               ),
             ),
@@ -666,25 +698,32 @@ class _AppShellState extends State<AppShell> {
         );
       },
     );
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyF, control: true):
-            _openSearch,
-        const SingleActivator(LogicalKeyboardKey.keyF, meta: true): _openSearch,
-        if (_showQuickAdd(selected.label)) ...{
-          const SingleActivator(LogicalKeyboardKey.keyN, control: true): () =>
-              _openQuickAdd(),
-          const SingleActivator(LogicalKeyboardKey.keyN, meta: true): () =>
-              _openQuickAdd(),
-        },
-        const SingleActivator(LogicalKeyboardKey.comma, control: true): () =>
-            _selectLabel('Configurações'),
-        const SingleActivator(LogicalKeyboardKey.comma, meta: true): () =>
-            _selectLabel('Configurações'),
-        const SingleActivator(LogicalKeyboardKey.f1): () =>
-            showKeyboardShortcutsDialog(context),
+    return PopScope(
+      canPop: _selected < 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _selected >= 0) _openMobileMenu();
       },
-      child: Focus(autofocus: true, child: shell),
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+              _openSearch,
+          const SingleActivator(LogicalKeyboardKey.keyF, meta: true):
+              _openSearch,
+          if (selected != null && _showQuickAdd(selected.label)) ...{
+            const SingleActivator(LogicalKeyboardKey.keyN, control: true): () =>
+                _openQuickAdd(),
+            const SingleActivator(LogicalKeyboardKey.keyN, meta: true): () =>
+                _openQuickAdd(),
+          },
+          const SingleActivator(LogicalKeyboardKey.comma, control: true): () =>
+              _selectLabel('Configurações'),
+          const SingleActivator(LogicalKeyboardKey.comma, meta: true): () =>
+              _selectLabel('Configurações'),
+          const SingleActivator(LogicalKeyboardKey.f1): () =>
+              showKeyboardShortcutsDialog(context),
+        },
+        child: Focus(autofocus: true, child: shell),
+      ),
     );
   }
 
@@ -712,6 +751,190 @@ class _NavItem {
   final IconData icon;
   final Widget Function() builder;
   final String? feature;
+}
+
+class _MobileStartMenu extends StatelessWidget {
+  const _MobileStartMenu({
+    required this.items,
+    required this.onSelect,
+    required this.companyName,
+  });
+
+  final List<_NavItem> items;
+  final ValueChanged<int> onSelect;
+  final String companyName;
+
+  static const _shortcuts = [
+    ('Dashboard', 'Visão geral', Icons.dashboard_outlined),
+    ('Pedidos', 'Pedidos', Icons.shopping_bag_outlined),
+    ('Orçamentos', 'Orçamentos', Icons.request_quote_outlined),
+    ('Clientes', 'Clientes', Icons.people_outline),
+    ('Produtos', 'Produtos', Icons.inventory_2_outlined),
+    ('Ordens de Produção', 'Produção', Icons.precision_manufacturing_outlined),
+    ('Financeiro', 'Financeiro', Icons.account_balance_wallet_outlined),
+    ('Estoque', 'Estoque', Icons.warehouse_outlined),
+    ('Configurações', 'Mais opções', Icons.grid_view_rounded),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return SafeArea(
+      top: false,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
+        children: [
+          Text(
+            'Olá, $companyName',
+            style: Theme.of(
+              context,
+            ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'O que você deseja organizar hoje?',
+            style: Theme.of(
+              context,
+            ).textTheme.bodyLarge?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 24),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              mainAxisSpacing: 14,
+              crossAxisSpacing: 14,
+              childAspectRatio: 1.34,
+            ),
+            itemCount: _shortcuts.length,
+            itemBuilder: (context, index) {
+              final shortcut = _shortcuts[index];
+              final itemIndex = items.indexWhere(
+                (item) => item.label == shortcut.$1,
+              );
+              if (itemIndex < 0) return const SizedBox.shrink();
+              return _StartMenuCard(
+                label: shortcut.$2,
+                icon: shortcut.$3,
+                accent: scheme.primary,
+                surface: dark
+                    ? scheme.surfaceContainerHighest
+                    : scheme.primaryContainer.withValues(alpha: .34),
+                onTap: () => onSelect(itemIndex),
+              );
+            },
+          ),
+          const SizedBox(height: 28),
+          Text(
+            'Acesso rápido',
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 10),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                _QuickMenuRow(
+                  icon: Icons.add_chart_outlined,
+                  label: 'Novo orçamento',
+                  onTap: () => _selectByLabel('Orçamentos'),
+                ),
+                const Divider(height: 1),
+                _QuickMenuRow(
+                  icon: Icons.inventory_2_outlined,
+                  label: 'Cadastrar produto',
+                  onTap: () => _selectByLabel('Produtos'),
+                ),
+                const Divider(height: 1),
+                _QuickMenuRow(
+                  icon: Icons.person_add_alt_1_outlined,
+                  label: 'Cadastrar cliente',
+                  onTap: () => _selectByLabel('Clientes'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _selectByLabel(String label) {
+    final index = items.indexWhere((item) => item.label == label);
+    if (index >= 0) onSelect(index);
+  }
+}
+
+class _StartMenuCard extends StatelessWidget {
+  const _StartMenuCard({
+    required this.label,
+    required this.icon,
+    required this.accent,
+    required this.surface,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final Color accent;
+  final Color surface;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: surface,
+    borderRadius: BorderRadius.circular(20),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(20),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            CircleAvatar(
+              radius: 22,
+              backgroundColor: accent.withValues(alpha: .14),
+              foregroundColor: accent,
+              child: Icon(icon, size: 24),
+            ),
+            const SizedBox(height: 9),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _QuickMenuRow extends StatelessWidget {
+  const _QuickMenuRow({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    leading: Icon(icon, color: Theme.of(context).colorScheme.primary),
+    title: Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: onTap,
+  );
 }
 
 class _Sidebar extends StatefulWidget {
@@ -752,9 +975,9 @@ class _SidebarState extends State<_Sidebar> {
     final groups = <String, List<_SidebarEntry>>{};
     for (var index = 0; index < widget.items.length; index++) {
       final item = widget.items[index];
-      groups.putIfAbsent(item.group, () => []).add(
-        _SidebarEntry(index: index, item: item),
-      );
+      groups
+          .putIfAbsent(item.group, () => [])
+          .add(_SidebarEntry(index: index, item: item));
     }
     return DecoratedBox(
       decoration: BoxDecoration(

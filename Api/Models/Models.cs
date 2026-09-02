@@ -90,6 +90,10 @@ public sealed class SaasPayment
     public string? ProviderCustomerId { get; set; }
     [BsonIgnoreIfNull]
     public string? ProcessedWebhookEventId { get; set; }
+    // Chave presente somente enquanto existe uma cobrança pendente. O índice
+    // único correspondente impede dois PIX simultâneos para a mesma empresa.
+    [BsonIgnoreIfNull]
+    public string? PendingKey { get; set; }
     [BsonIgnoreIfNull]
     public DateTime? DueDate { get; set; }
     [BsonIgnoreIfNull]

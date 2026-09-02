@@ -123,6 +123,9 @@ public sealed class MongoDbContext
                     .Descending(x => x.CreatedDate),
                 new CreateIndexOptions { Name = "ix_saas_payments_company_status_created" }),
             new CreateIndexModel<SaasPayment>(
+                Builders<SaasPayment>.IndexKeys.Ascending(x => x.PendingKey),
+                new CreateIndexOptions { Unique = true, Sparse = true, Name = "ux_saas_payments_pending_key" }),
+            new CreateIndexModel<SaasPayment>(
                 Builders<SaasPayment>.IndexKeys.Ascending(x => x.ProcessedWebhookEventId),
                 new CreateIndexOptions { Unique = true, Sparse = true, Name = "ux_saas_payments_webhook_event" })
         ], cancellationToken);

@@ -109,6 +109,20 @@ app.Logger.LogInformation(
 
 app.Use(async (context, next) =>
 {
+    context.Response.Headers.TryAdd("X-Content-Type-Options", "nosniff");
+    context.Response.Headers.TryAdd("X-Frame-Options", "DENY");
+    context.Response.Headers.TryAdd("Referrer-Policy", "no-referrer");
+    context.Response.Headers.TryAdd("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    await next();
+});
+
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHsts();
+}
+
+app.Use(async (context, next) =>
+{
     try
     {
         await next();
@@ -178,7 +192,7 @@ app.UseStaticFiles(new StaticFileOptions
     RequestPath = "/uploads",
     OnPrepareResponse = context =>
     {
-        context.Context.Response.Headers.Append("X-Content-Type-Options", "nosniff");
+        context.Context.Response.Headers.TryAdd("X-Content-Type-Options", "nosniff");
         var extension = Path.GetExtension(context.File.Name);
         if (!new[] { ".jpg", ".jpeg", ".png", ".webp", ".gif" }
                 .Contains(extension, StringComparer.OrdinalIgnoreCase))
@@ -307,9 +321,34 @@ asaasPayments.MapPost("/pix", async (
         CompanyId = user.CompanyId,
         UserId = user.Id,
         PlanTier = plan.Tier,
-        Amount = price.FinalPrice
+        Amount = price.FinalPrice,
+        PendingKey = user.CompanyId
     };
-    await db.SaasPayments.InsertOneAsync(payment, cancellationToken: cancellationToken);
+    try
+    {
+        await db.SaasPayments.InsertOneAsync(payment, cancellationToken: cancellationToken);
+    }
+    catch (MongoWriteException exception) when (exception.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+    {
+        var concurrentPayment = await db.SaasPayments.Find(x => x.PendingKey == user.CompanyId)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (concurrentPayment?.ProviderPaymentId is not { Length: > 0 } concurrentPaymentId)
+            throw new InvalidOperationException("A cobrança está sendo criada. Aguarde alguns segundos e tente novamente.");
+
+        var concurrentCharge = await asaas.GetPixChargeAsync(concurrentPaymentId, cancellationToken);
+        return Results.Ok(new
+        {
+            payment = PublicAsaasPayment(concurrentPayment),
+            pix = new
+            {
+                copyPaste = concurrentCharge.Payload,
+                encodedImage = concurrentCharge.EncodedImage,
+                invoiceUrl = concurrentCharge.InvoiceUrl,
+                dueDate = concurrentCharge.DueDate,
+                reused = true
+            }
+        });
+    }
     try
     {
         var charge = await asaas.CreatePixChargeAsync(user, payment, cpfCnpj, cancellationToken);
@@ -397,6 +436,7 @@ asaasPayments.MapPost("/webhook", async (
             await db.EntityRecords.ReplaceOneAsync(x => x.Id == company.Id, company, cancellationToken: cancellationToken);
         }
         payment.Status = "CONFIRMED";
+        payment.PendingKey = null;
         payment.PaidAt = DateTime.UtcNow;
         payment.PlanExpiresAt = DateTime.UtcNow.AddMonths(1);
         payment.DueDate = providerPayment.DueDate;
@@ -404,6 +444,7 @@ asaasPayments.MapPost("/webhook", async (
     else if (eventName is "PAYMENT_OVERDUE" or "PAYMENT_DELETED" or "PAYMENT_REFUNDED")
     {
         payment.Status = eventName.Replace("PAYMENT_", string.Empty);
+        payment.PendingKey = null;
     }
     payment.ProcessedWebhookEventId = eventId;
     payment.UpdatedDate = DateTime.UtcNow;
@@ -721,6 +762,10 @@ auth.MapPost("/register", async (
     };
     var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
     await db.Users.InsertOneAsync(user, cancellationToken: cancellationToken);
+    await db.VerificationCodes.UpdateManyAsync(
+        x => x.UserId == user.Id && x.UsedAt == null,
+        Builders<VerificationCode>.Update.Set(x => x.UsedAt, DateTime.UtcNow),
+        cancellationToken: cancellationToken);
     await db.VerificationCodes.InsertOneAsync(new VerificationCode
     {
         UserId = user.Id,
@@ -795,6 +840,10 @@ auth.MapPost("/resend-otp", async (
     if (user is null || user.IsVerified) return Results.Ok(new { success = true });
 
     var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+    await db.VerificationCodes.UpdateManyAsync(
+        x => x.UserId == user.Id && x.UsedAt == null,
+        Builders<VerificationCode>.Update.Set(x => x.UsedAt, DateTime.UtcNow),
+        cancellationToken: cancellationToken);
     await db.VerificationCodes.InsertOneAsync(new VerificationCode
     {
         UserId = user.Id,
@@ -920,10 +969,13 @@ auth.MapPost("/password/reset", async (
         return Error(StatusCodes.Status422UnprocessableEntity, "A senha deve ter pelo menos 8 caracteres.");
 
     var tokenHash = AuthService.HashToken(request.ResetToken ?? string.Empty);
-    var reset = await db.PasswordResetTokens
-        .Find(x => x.TokenHash == tokenHash && x.UsedAt == null)
-        .FirstOrDefaultAsync(cancellationToken);
-    if (reset is null || reset.ExpiresAt <= DateTime.UtcNow)
+    var now = DateTime.UtcNow;
+    var reset = await db.PasswordResetTokens.FindOneAndUpdateAsync(
+        x => x.TokenHash == tokenHash && x.UsedAt == null && x.ExpiresAt > now,
+        Builders<PasswordResetToken>.Update.Set(x => x.UsedAt, now),
+        new FindOneAndUpdateOptions<PasswordResetToken> { ReturnDocument = ReturnDocument.After },
+        cancellationToken);
+    if (reset is null)
         return Error(StatusCodes.Status400BadRequest, "Token inválido ou expirado.");
 
     var user = await db.Users.Find(x => x.Id == reset.UserId).FirstAsync(cancellationToken);
@@ -931,9 +983,7 @@ auth.MapPost("/password/reset", async (
     user.PasswordHash = passwordHash;
     user.PasswordSalt = passwordSalt;
     user.UpdatedDate = DateTime.UtcNow;
-    reset.UsedAt = DateTime.UtcNow;
     await db.Users.ReplaceOneAsync(x => x.Id == user.Id, user, cancellationToken: cancellationToken);
-    await db.PasswordResetTokens.ReplaceOneAsync(x => x.Id == reset.Id, reset, cancellationToken: cancellationToken);
     await db.Sessions.DeleteManyAsync(x => x.UserId == user.Id, cancellationToken);
     return Results.Ok(new { success = true });
 });
@@ -1207,10 +1257,11 @@ entities.MapPatch("/{entity}/{id}", async (
             {
                 try
                 {
-                    LocalUploadStorage.TryDelete(
+                    LocalUploadStorage.TryDeleteForCompany(
                         previousImageUrl,
                         context.Request.Host.Host,
-                        uploadsDirectory);
+                        uploadsDirectory,
+                        user.CompanyId ?? string.Empty);
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {
@@ -1256,10 +1307,11 @@ entities.MapDelete("/{entity}/{id}", async (
         {
             try
             {
-                imageDeleted = LocalUploadStorage.TryDelete(
+                imageDeleted = LocalUploadStorage.TryDeleteForCompany(
                     imageUrl,
                     context.Request.Host.Host,
-                    uploadsDirectory);
+                    uploadsDirectory,
+                    user.CompanyId ?? string.Empty);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
@@ -1289,13 +1341,16 @@ app.MapPost("/api/files", async (
     var file = form.Files.GetFile("file");
     if (file is null || file.Length == 0) return Error(StatusCodes.Status400BadRequest, "Arquivo ausente.");
     if (file.Length > 25 * 1024 * 1024) return Error(StatusCodes.Status413PayloadTooLarge, "O arquivo excede o limite de 25 MB.");
+    if (!IsSupportedImageExtension(file.FileName))
+        return Error(StatusCodes.Status415UnsupportedMediaType, "Envie uma imagem JPG, PNG, WEBP ou GIF.");
 
     var stored = await SaveUploadedFileAsync(
         file.FileName,
         file.OpenReadStream(),
         uploadsDirectory,
         cancellationToken,
-        LocalUploadStorage.CompanySubdirectory(user.CompanyId));
+        LocalUploadStorage.CompanySubdirectory(user.CompanyId),
+        requireImage: true);
     var url = AbsoluteUploadUrl(context, stored.RelativePath);
     return Results.Json(new JsonObject { ["file_url"] = url });
 });
@@ -1320,12 +1375,7 @@ app.MapPost("/api/files/delete", async (
             out var filePath))
         return Results.Ok(new { success = true, deleted = false });
 
-    var companyDirectory = LocalUploadStorage.CompanyDirectory(user.CompanyId, uploadsDirectory)
-        .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-    var comparison = OperatingSystem.IsWindows()
-        ? StringComparison.OrdinalIgnoreCase
-        : StringComparison.Ordinal;
-    if (!filePath.StartsWith(companyDirectory + Path.DirectorySeparatorChar, comparison))
+    if (!LocalUploadStorage.BelongsToCompany(filePath, user.CompanyId, uploadsDirectory))
         return Error(StatusCodes.Status403Forbidden, "O arquivo não pertence à sua loja.");
 
     var imageIsShared = await entityService.FieldValueExistsAsync(
@@ -1373,6 +1423,8 @@ app.MapPost("/api/functions/uploadToOneDrive", async (
     try { bytes = Convert.FromBase64String(base64); }
     catch (FormatException) { return Error(StatusCodes.Status400BadRequest, "O conteúdo base64 é inválido."); }
     if (bytes.Length > 25 * 1024 * 1024) return Error(StatusCodes.Status413PayloadTooLarge, "O arquivo excede o limite de 25 MB.");
+    if (!IsSupportedImage(fileName, bytes))
+        return Error(StatusCodes.Status415UnsupportedMediaType, "Envie uma imagem JPG, PNG, WEBP ou GIF válida.");
 
     var oneDriveToken = configuration["OneDrive:AccessToken"];
     if (!string.IsNullOrWhiteSpace(oneDriveToken))
@@ -1579,9 +1631,14 @@ static async Task<(string StoredName, string RelativePath)> SaveUploadedFileAsyn
     Stream source,
     string uploadsDirectory,
     CancellationToken cancellationToken,
-    string? subdirectory = null)
+    string? subdirectory = null,
+    bool requireImage = false)
 {
     var safeName = SafeFileName(fileName);
+    var leadingBytes = new byte[12];
+    var bytesRead = await source.ReadAsync(leadingBytes.AsMemory(), cancellationToken);
+    if (requireImage && !IsSupportedImage(safeName, leadingBytes.AsSpan(0, bytesRead)))
+        throw new InvalidOperationException("Envie uma imagem JPG, PNG, WEBP ou GIF válida.");
     var storedName = $"{Guid.NewGuid():N}_{safeName}";
     var targetDirectory = string.IsNullOrWhiteSpace(subdirectory)
         ? uploadsDirectory
@@ -1589,9 +1646,27 @@ static async Task<(string StoredName, string RelativePath)> SaveUploadedFileAsyn
     Directory.CreateDirectory(targetDirectory);
     var targetPath = Path.Combine(targetDirectory, storedName);
     await using var target = File.Create(targetPath);
+    await target.WriteAsync(leadingBytes.AsMemory(0, bytesRead), cancellationToken);
     await source.CopyToAsync(target, cancellationToken);
     var relative = string.IsNullOrWhiteSpace(subdirectory) ? storedName : $"{subdirectory}/{storedName}";
     return (storedName, relative);
+}
+
+static bool IsSupportedImageExtension(string fileName) =>
+    Path.GetExtension(fileName).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".webp" or ".gif";
+
+static bool IsSupportedImage(string fileName, ReadOnlySpan<byte> content)
+{
+    if (!IsSupportedImageExtension(fileName)) return false;
+    var extension = Path.GetExtension(fileName).ToLowerInvariant();
+    return extension switch
+    {
+        ".jpg" or ".jpeg" => content.Length >= 3 && content[0] == 0xFF && content[1] == 0xD8 && content[2] == 0xFF,
+        ".png" => content.Length >= 8 && content[..8].SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }),
+        ".gif" => content.Length >= 6 && (content[..6].SequenceEqual("GIF87a"u8) || content[..6].SequenceEqual("GIF89a"u8)),
+        ".webp" => content.Length >= 12 && content[..4].SequenceEqual("RIFF"u8) && content.Slice(8, 4).SequenceEqual("WEBP"u8),
+        _ => false
+    };
 }
 
 static string AbsoluteUploadUrl(HttpContext context, string relativePath) =>

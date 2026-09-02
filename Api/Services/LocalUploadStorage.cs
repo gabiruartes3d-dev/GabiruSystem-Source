@@ -33,6 +33,31 @@ public static class LocalUploadStorage
         return true;
     }
 
+    public static bool TryDeleteForCompany(
+        string? fileUrl,
+        string requestHost,
+        string uploadsDirectory,
+        string companyId)
+    {
+        if (!TryResolvePath(fileUrl, requestHost, uploadsDirectory, out var filePath) ||
+            !BelongsToCompany(filePath, companyId, uploadsDirectory) ||
+            !File.Exists(filePath))
+            return false;
+
+        File.Delete(filePath);
+        return true;
+    }
+
+    public static bool BelongsToCompany(string filePath, string companyId, string uploadsDirectory)
+    {
+        var companyDirectory = CompanyDirectory(companyId, uploadsDirectory)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        return filePath.StartsWith(companyDirectory + Path.DirectorySeparatorChar, comparison);
+    }
+
     public static bool TryResolvePath(
         string? fileUrl,
         string requestHost,

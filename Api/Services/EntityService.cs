@@ -86,6 +86,8 @@ public sealed class EntityService(MongoDbContext db, PlanPolicyService planPolic
         AppUser user,
         CancellationToken cancellationToken)
     {
+        if (entityName == "AuditLog")
+            throw new UnauthorizedAccessException("Registros de auditoria são criados somente pelo sistema.");
         var requestedId = input["id"]?.ToString();
         var clientMutationId = input["_client_mutation_id"]?.ToString();
         if (!string.IsNullOrWhiteSpace(clientMutationId))
@@ -162,6 +164,8 @@ public sealed class EntityService(MongoDbContext db, PlanPolicyService planPolic
         AppUser user,
         CancellationToken cancellationToken)
     {
+        if (entityName == "AuditLog")
+            throw new UnauthorizedAccessException("Registros de auditoria não podem ser alterados.");
         var record = await db.EntityRecords
             .Find(x => x.EntityName == entityName && x.Id == id && x.DeletedAt == null)
             .FirstOrDefaultAsync(cancellationToken);
@@ -225,6 +229,8 @@ public sealed class EntityService(MongoDbContext db, PlanPolicyService planPolic
 
     public async Task<bool> DeleteAsync(string entityName, string id, AppUser user, CancellationToken cancellationToken)
     {
+        if (entityName == "AuditLog")
+            throw new UnauthorizedAccessException("Registros de auditoria não podem ser excluídos.");
         var record = await db.EntityRecords
             .Find(x => x.EntityName == entityName && x.Id == id && x.DeletedAt == null)
             .FirstOrDefaultAsync(cancellationToken);

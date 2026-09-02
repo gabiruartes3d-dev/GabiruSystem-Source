@@ -61,7 +61,8 @@ public sealed class AsaasService(HttpClient httpClient, IConfiguration configura
             qr["payload"]?.ToString() ?? string.Empty,
             qr["encodedImage"]?.ToString() ?? string.Empty,
             charge["invoiceUrl"]?.ToString(),
-            charge["dueDate"]?.ToString() ?? dueDate);
+            charge["dueDate"]?.ToString() ?? dueDate,
+            qr["expirationDate"]?.ToString());
     }
 
     public async Task<AsaasPixCharge> GetPixChargeAsync(
@@ -81,7 +82,8 @@ public sealed class AsaasService(HttpClient httpClient, IConfiguration configura
             qr["payload"]?.ToString() ?? string.Empty,
             qr["encodedImage"]?.ToString() ?? string.Empty,
             payment.InvoiceUrl,
-            payment.DueDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty);
+            payment.DueDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty,
+            qr["expirationDate"]?.ToString());
     }
 
     public async Task<AsaasPaymentStatus> GetPaymentAsync(
@@ -170,7 +172,8 @@ public sealed record AsaasPixCharge(
     string Payload,
     string EncodedImage,
     string? InvoiceUrl,
-    string DueDate);
+    string DueDate,
+    string? ExpiresAt);
 
 public sealed record AsaasPaymentStatus(
     string Id,

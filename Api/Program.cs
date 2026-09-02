@@ -311,6 +311,7 @@ asaasPayments.MapPost("/pix", async (
                 encodedImage = existingCharge.EncodedImage,
                 invoiceUrl = existingCharge.InvoiceUrl,
                 dueDate = existingCharge.DueDate,
+                expiresAt = existingCharge.ExpiresAt,
                 reused = true
             }
         });
@@ -345,6 +346,7 @@ asaasPayments.MapPost("/pix", async (
                 encodedImage = concurrentCharge.EncodedImage,
                 invoiceUrl = concurrentCharge.InvoiceUrl,
                 dueDate = concurrentCharge.DueDate,
+                expiresAt = concurrentCharge.ExpiresAt,
                 reused = true
             }
         });
@@ -365,7 +367,8 @@ asaasPayments.MapPost("/pix", async (
                 copyPaste = charge.Payload,
                 encodedImage = charge.EncodedImage,
                 invoiceUrl = charge.InvoiceUrl,
-                dueDate = charge.DueDate
+                dueDate = charge.DueDate,
+                expiresAt = charge.ExpiresAt
             }
         });
     }

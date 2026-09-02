@@ -3,16 +3,38 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/app_controller.dart';
 import '../core/api_client.dart';
 import '../core/calculations.dart';
+import '../core/plan_catalog.dart';
 import '../offline/local_database.dart';
 import '../services/local_backup_service.dart';
 import '../widgets/notification_settings_panel.dart';
 import '../widgets/app_update_panel.dart';
 import '../widgets/app_version_admin_panel.dart';
+import '../widgets/saas_plan_pricing_panel.dart';
 import '../widgets/feedback.dart';
+
+bool isValidCpfCnpj(String value) {
+  final digits = value.replaceAll(RegExp(r'\D'), '');
+  if ((digits.length != 11 && digits.length != 14) ||
+      RegExp(r'^(\d)\1+$').hasMatch(digits)) return false;
+  final numbers = digits.split('').map(int.parse).toList();
+  int check(List<int> weights) {
+    final sum = List.generate(weights.length, (index) => numbers[index] * weights[index])
+        .reduce((left, right) => left + right);
+    final rest = sum % 11;
+    return rest < 2 ? 0 : 11 - rest;
+  }
+  if (digits.length == 11) {
+    return numbers[9] == check([10, 9, 8, 7, 6, 5, 4, 3, 2]) &&
+        numbers[10] == check([11, 10, 9, 8, 7, 6, 5, 4, 3, 2]);
+  }
+  return numbers[12] == check([5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]) &&
+      numbers[13] == check([6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
+}
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.controller});
@@ -655,6 +677,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       AppUpdatePanel(service: widget.controller.updates),
       const SizedBox(height: 16),
       if (widget.controller.isSaasOwner) ...[
+        SaasPlanPricingPanel(api: widget.controller.api),
+        const SizedBox(height: 16),
         AppVersionAdminPanel(
           api: widget.controller.api,
           currentVersionCode: widget.controller.updates.installedVersionCode,
@@ -984,9 +1008,10 @@ class _PlanSummary extends StatelessWidget {
             ),
             if (!controller.isSaasOwner && plan.tier != 'enterprise') ...[
               const SizedBox(height: 10),
-              Text(
-                'A alteração do plano é feita pelo administrador do SaaS.',
-                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+              OutlinedButton.icon(
+                onPressed: () => _showAsaasPixDialog(context, controller),
+                icon: const Icon(Icons.pix_outlined),
+                label: const Text('Assinar ou mudar plano por PIX'),
               ),
             ],
           ],
@@ -994,6 +1019,172 @@ class _PlanSummary extends StatelessWidget {
       ),
     );
   }
+}
+
+Future<void> _showAsaasPixDialog(
+  BuildContext context,
+  AppController controller,
+) async {
+  var selectedTier = controller.planTier == 'free' ? 'starter' : controller.planTier;
+  final cpfCnpj = TextEditingController();
+  var loading = false;
+  Map<String, dynamic>? pix;
+  String? error;
+
+  await showDialog<void>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (dialogContext, setDialogState) {
+        final selectedPlan = controller.planFor(selectedTier);
+        final copyPaste = pix?['copyPaste']?.toString() ?? '';
+        final image = pix?['encodedImage']?.toString() ?? '';
+        final expiresAt = pix?['expiresAt']?.toString() ?? '';
+        Uint8List? qrBytes;
+        try {
+          if (image.isNotEmpty) {
+            qrBytes = base64Decode(image.contains(',') ? image.split(',').last : image);
+          }
+        } catch (_) {}
+        return AlertDialog(
+          title: const Text('Assinar por PIX'),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (pix == null) ...[
+                    const Text('Escolha o plano. O acesso é liberado automaticamente após a confirmação do PIX.'),
+                    const SizedBox(height: 16),
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedTier,
+                      decoration: const InputDecoration(labelText: 'Plano'),
+                      items: controller.availablePlans
+                          .where((plan) => plan.tier != 'free')
+                          .map((plan) => DropdownMenuItem(
+                                value: plan.tier,
+                                child: Text('${plan.name} — R\$ ${plan.monthlyPrice.toStringAsFixed(2).replaceAll('.', ',')}/mês'),
+                              ))
+                          .toList(),
+                      onChanged: loading ? null : (value) => setDialogState(() => selectedTier = value!),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(selectedPlan.description),
+                    if ((controller.planDiscountLabel(selectedTier) ?? '').isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          controller.planDiscountLabel(selectedTier)!,
+                          style: TextStyle(
+                            color: Theme.of(dialogContext).colorScheme.primary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: cpfCnpj,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: const InputDecoration(
+                        labelText: 'CPF ou CNPJ do responsável',
+                        helperText: 'Usado somente para criar a cobrança no Asaas.',
+                      ),
+                    ),
+                  ] else ...[
+                    Text('Pague R\$ ${selectedPlan.monthlyPrice.toStringAsFixed(2).replaceAll('.', ',')} para ativar o plano ${selectedPlan.name}.'),
+                    const SizedBox(height: 14),
+                    if (qrBytes != null) Center(child: Image.memory(qrBytes, width: 220, height: 220)),
+                    const SizedBox(height: 8),
+                    if (expiresAt.isNotEmpty)
+                      Text(
+                        'QR PIX válido até $expiresAt.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Theme.of(dialogContext).colorScheme.onSurfaceVariant),
+                      ),
+                    if (expiresAt.isNotEmpty) const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: copyPaste.isEmpty
+                          ? null
+                          : () async {
+                              await Clipboard.setData(ClipboardData(text: copyPaste));
+                              if (dialogContext.mounted) {
+                                ScaffoldMessenger.of(dialogContext).showSnackBar(const SnackBar(content: Text('Código PIX copiado.')));
+                              }
+                            },
+                      icon: const Icon(Icons.content_copy_outlined),
+                      label: const Text('Copiar código PIX'),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: loading
+                          ? null
+                          : () async {
+                              setDialogState(() { loading = true; error = null; });
+                              try {
+                                final document = cpfCnpj.text.replaceAll(RegExp(r'\D'), '');
+                                final result = await controller.api.createAsaasPixPayment(
+                                  selectedTier,
+                                  cpfCnpj: document,
+                                );
+                                setDialogState(() => pix = Map<String, dynamic>.from(result['pix'] as Map));
+                              } catch (exception) {
+                                setDialogState(() => error = exception.toString().replaceFirst('Exception: ', ''));
+                              } finally {
+                                if (dialogContext.mounted) setDialogState(() => loading = false);
+                              }
+                            },
+                      icon: const Icon(Icons.refresh_outlined),
+                      label: const Text('Atualizar QR PIX'),
+                    ),
+                    const SizedBox(height: 8),
+                    Text('Após o pagamento, mantenha o aplicativo aberto ou atualize esta tela. A confirmação é feita automaticamente.', style: TextStyle(color: Theme.of(dialogContext).colorScheme.onSurfaceVariant)),
+                  ],
+                  if (error != null) ...[
+                    const SizedBox(height: 12),
+                    Text(error!, style: TextStyle(color: Theme.of(dialogContext).colorScheme.error)),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: loading ? null : () => Navigator.pop(dialogContext), child: const Text('Fechar')),
+            if (pix == null)
+              FilledButton.icon(
+                onPressed: loading
+                    ? null
+                    : () async {
+                        setDialogState(() { loading = true; error = null; });
+                        try {
+                          final document = cpfCnpj.text.replaceAll(RegExp(r'\D'), '');
+                          if (!isValidCpfCnpj(document)) {
+                            setDialogState(() => error = 'CPF/CNPJ inválido. Confira os números antes de gerar o PIX.');
+                            return;
+                          }
+                          final result = await controller.api.createAsaasPixPayment(
+                            selectedTier,
+                            cpfCnpj: document,
+                          );
+                          setDialogState(() => pix = Map<String, dynamic>.from(result['pix'] as Map));
+                        } catch (exception) {
+                          setDialogState(() => error = exception.toString().replaceFirst('Exception: ', ''));
+                        } finally {
+                          if (dialogContext.mounted) setDialogState(() => loading = false);
+                        }
+                      },
+                icon: loading
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.qr_code_2_outlined),
+                label: const Text('Gerar PIX'),
+              ),
+          ],
+        );
+      },
+    ),
+  );
+  cpfCnpj.dispose();
 }
 
 class _OfflineDataPanel extends StatelessWidget {

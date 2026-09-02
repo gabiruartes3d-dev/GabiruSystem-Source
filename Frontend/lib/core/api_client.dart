@@ -361,6 +361,11 @@ class ApiClient extends ChangeNotifier {
             as Map,
       );
 
+  Future<Map<String, dynamic>> cancelAsaasSubscription() async =>
+      Map<String, dynamic>.from(
+        await request('/api/payments/asaas/cancel', method: 'POST') as Map,
+      );
+
   Future<Map<String, dynamic>> formatStore({
     required String companyId,
     required String confirmation,

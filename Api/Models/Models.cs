@@ -117,6 +117,8 @@ public sealed class SaasPayment
     public DateTime UpdatedDate { get; set; } = DateTime.UtcNow;
     [BsonIgnoreIfNull]
     public DateTime? PaidAt { get; set; }
+    [BsonIgnoreIfNull]
+    public DateTime? CancelledAt { get; set; }
 }
 
 public sealed class EntityRecord

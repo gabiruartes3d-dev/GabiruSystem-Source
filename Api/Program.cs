@@ -287,6 +287,35 @@ asaasPayments.MapGet("/status", async (
     });
 });
 
+asaasPayments.MapPost("/cancel", async (
+    HttpContext context,
+    AuthService authService,
+    MongoDbContext db,
+    AsaasService asaas,
+    CancellationToken cancellationToken) =>
+{
+    var user = await authService.GetCurrentUserAsync(context, cancellationToken);
+    if (user is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    if (string.IsNullOrWhiteSpace(user.CompanyId))
+        return Error(StatusCodes.Status400BadRequest, "Sua conta não está vinculada a uma empresa.");
+
+    var payment = await db.SaasPayments.Find(x =>
+            x.CompanyId == user.CompanyId && x.ProviderSubscriptionId != null)
+        .SortByDescending(x => x.CreatedDate)
+        .FirstOrDefaultAsync(cancellationToken);
+    if (payment is null) return Error(StatusCodes.Status404NotFound, "Nenhuma assinatura recorrente foi encontrada.");
+    if (payment.Status == "CANCELLED")
+        return Results.Ok(new { payment = PublicAsaasPayment(payment), alreadyCancelled = true });
+
+    await asaas.CancelSubscriptionAsync(payment.ProviderSubscriptionId!, cancellationToken);
+    payment.Status = "CANCELLED";
+    payment.PendingKey = null;
+    payment.CancelledAt = DateTime.UtcNow;
+    payment.UpdatedDate = payment.CancelledAt.Value;
+    await db.SaasPayments.ReplaceOneAsync(x => x.Id == payment.Id, payment, cancellationToken: cancellationToken);
+    return Results.Ok(new { payment = PublicAsaasPayment(payment), alreadyCancelled = false });
+}).RequireRateLimiting("payment");
+
 asaasPayments.MapPost("/pix", async (
     HttpContext context,
     CreateAsaasPixRequest request,
@@ -1640,8 +1669,11 @@ static object PublicAsaasPayment(SaasPayment payment) => new
     amount = payment.Amount,
     status = payment.Status,
     recurring = !string.IsNullOrWhiteSpace(payment.ProviderSubscriptionId),
+    willRenew = !string.IsNullOrWhiteSpace(payment.ProviderSubscriptionId) && payment.Status != "CANCELLED",
     dueDate = payment.DueDate ?? payment.CreatedDate.AddDays(7),
+    planExpiresAt = payment.PlanExpiresAt,
     paidAt = payment.PaidAt,
+    cancelledAt = payment.CancelledAt,
     createdDate = payment.CreatedDate
 };
 

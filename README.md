@@ -21,7 +21,7 @@ Esta pasta é a origem oficial do projeto. Não há dependência do frontend ou 
 A conexão do MongoDB e as credenciais de serviços devem ser configuradas fora do código. Para desenvolvimento local:
 
 ```powershell
-dotnet user-secrets set "ConnectionStrings:MongoDb" "mongodb+srv://USUARIO:SENHA@CLUSTER/" --project Api/Gabiru.Api.csproj
+dotnet user-secrets set "ConnectionStrings:MongoDb" "<sua-string-de-conexao-mongodb>" --project Api/Gabiru.Api.csproj
 dotnet run --project Api/Gabiru.Api.csproj
 ```
 
@@ -34,7 +34,7 @@ somente depois da confirmação do webhook. Configure os segredos exclusivamente
 no servidor da API (ou Azure App Service), nunca no aplicativo Flutter:
 
 ```text
-Asaas__ApiKey=$aact_hmlg_ou_$aact_prod_sua_chave
+Asaas__ApiKey=<sua-chave-privada-do-asaas>
 Asaas__WebhookToken=token-aleatorio-com-pelo-menos-32-caracteres
 Asaas__Environment=sandbox
 ```

@@ -13,6 +13,56 @@ public sealed class AsaasService(HttpClient httpClient, IConfiguration configura
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(apiKey);
 
+    public async Task<AsaasSubscription> CreatePixSubscriptionAsync(
+        AppUser user,
+        SaasPayment payment,
+        string cpfCnpj,
+        CancellationToken cancellationToken)
+    {
+        EnsureConfigured();
+        var customer = await FindOrCreateCustomerAsync(user, cpfCnpj, cancellationToken);
+        var customerId = customer["id"]?.ToString()
+            ?? throw new InvalidOperationException("O Asaas não retornou o cliente criado.");
+        var firstDueDate = DateTime.UtcNow.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var subscription = await SendAsync("criar a assinatura mensal PIX", HttpMethod.Post, "/subscriptions", new
+        {
+            customer = customerId,
+            billingType = "PIX",
+            value = payment.Amount,
+            nextDueDate = firstDueDate,
+            cycle = "MONTHLY",
+            description = $"Gabiru System - Assinatura mensal {PlanCatalog.Get(payment.PlanTier).Name}",
+            externalReference = $"gabiru-subscription:{payment.Id}"
+        }, cancellationToken);
+        var subscriptionId = subscription["id"]?.ToString()
+            ?? throw new InvalidOperationException("O Asaas não retornou a assinatura criada.");
+        return new AsaasSubscription(customerId, subscriptionId);
+    }
+
+    public async Task<AsaasPixCharge> GetPendingSubscriptionChargeAsync(
+        string subscriptionId,
+        CancellationToken cancellationToken)
+    {
+        EnsureConfigured();
+        JsonObject? latest = null;
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            var payments = await SendAsync("consultar a cobrança da assinatura", HttpMethod.Get,
+                $"/subscriptions/{Uri.EscapeDataString(subscriptionId)}/payments?limit=10", null, cancellationToken);
+            latest = payments["data"]?.AsArray()
+                .OfType<JsonObject>()
+                .Where(x => x["status"]?.ToString() is "PENDING" or "AWAITING_RISK_ANALYSIS")
+                .OrderByDescending(x => x["dueDate"]?.ToString())
+                .FirstOrDefault();
+            if (latest is not null) break;
+            if (attempt < 2) await Task.Delay(TimeSpan.FromMilliseconds(400), cancellationToken);
+        }
+        var paymentId = latest?["id"]?.ToString();
+        if (string.IsNullOrWhiteSpace(paymentId))
+            throw new InvalidOperationException("O Asaas criou a assinatura, mas ainda está preparando a primeira cobrança. Atualize esta tela em alguns segundos.");
+        return await GetPixChargeAsync(paymentId, cancellationToken);
+    }
+
     public async Task<AsaasPixCharge> CreatePixChargeAsync(
         AppUser user,
         SaasPayment payment,
@@ -102,7 +152,8 @@ public sealed class AsaasService(HttpClient httpClient, IConfiguration configura
             decimal.TryParse(payment["value"]?.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var value) ? value : 0m,
             payment["customer"]?.ToString(),
             payment["invoiceUrl"]?.ToString(),
-            dueDate);
+            dueDate,
+            payment["subscription"]?.ToString());
     }
 
     private async Task<JsonObject> FindOrCreateCustomerAsync(
@@ -175,6 +226,10 @@ public sealed record AsaasPixCharge(
     string DueDate,
     string? ExpiresAt);
 
+public sealed record AsaasSubscription(
+    string CustomerId,
+    string SubscriptionId);
+
 public sealed record AsaasPaymentStatus(
     string Id,
     string Status,
@@ -182,4 +237,5 @@ public sealed record AsaasPaymentStatus(
     decimal Value,
     string? CustomerId,
     string? InvoiceUrl,
-    DateTime? DueDate);
+    DateTime? DueDate,
+    string? SubscriptionId);

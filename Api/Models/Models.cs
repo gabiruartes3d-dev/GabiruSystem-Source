@@ -88,6 +88,10 @@ public sealed class SaasPayment
     public string? ProviderPaymentId { get; set; }
     [BsonIgnoreIfNull]
     public string? ProviderCustomerId { get; set; }
+    // Identificador da recorrência no Asaas. Cada cobrança mensal possui um
+    // identificador próprio, mas permanece vinculada a esta assinatura.
+    [BsonIgnoreIfNull]
+    public string? ProviderSubscriptionId { get; set; }
     [BsonIgnoreIfNull]
     public string? ProcessedWebhookEventId { get; set; }
     // Chave presente somente enquanto existe uma cobrança pendente. O índice

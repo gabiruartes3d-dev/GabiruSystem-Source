@@ -114,6 +114,9 @@ public sealed class MongoDbContext
                 Builders<SaasPayment>.IndexKeys.Ascending(x => x.ProviderPaymentId),
                 new CreateIndexOptions { Unique = true, Sparse = true, Name = "ux_saas_payments_provider_id" }),
             new CreateIndexModel<SaasPayment>(
+                Builders<SaasPayment>.IndexKeys.Ascending(x => x.ProviderSubscriptionId),
+                new CreateIndexOptions { Sparse = true, Name = "ix_saas_payments_provider_subscription_id" }),
+            new CreateIndexModel<SaasPayment>(
                 Builders<SaasPayment>.IndexKeys.Ascending(x => x.CompanyId).Descending(x => x.CreatedDate),
                 new CreateIndexOptions { Name = "ix_saas_payments_company_created" }),
             new CreateIndexModel<SaasPayment>(

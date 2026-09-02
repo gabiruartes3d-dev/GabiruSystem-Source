@@ -316,6 +316,29 @@ asaasPayments.MapPost("/pix", async (
             }
         });
     }
+    if (existingPending?.ProviderSubscriptionId is { Length: > 0 } existingSubscriptionId)
+    {
+        var existingCharge = await asaas.GetPendingSubscriptionChargeAsync(existingSubscriptionId, cancellationToken);
+        existingPending.ProviderPaymentId = existingCharge.PaymentId;
+        existingPending.DueDate = DateTime.TryParse(existingCharge.DueDate, out var existingDueDate)
+            ? existingDueDate.Date
+            : existingPending.DueDate;
+        existingPending.UpdatedDate = DateTime.UtcNow;
+        await db.SaasPayments.ReplaceOneAsync(x => x.Id == existingPending.Id, existingPending, cancellationToken: cancellationToken);
+        return Results.Ok(new
+        {
+            payment = PublicAsaasPayment(existingPending),
+            pix = new
+            {
+                copyPaste = existingCharge.Payload,
+                encodedImage = existingCharge.EncodedImage,
+                invoiceUrl = existingCharge.InvoiceUrl,
+                dueDate = existingCharge.DueDate,
+                expiresAt = existingCharge.ExpiresAt,
+                reused = true
+            }
+        });
+    }
 
     var payment = new SaasPayment
     {
@@ -334,7 +357,32 @@ asaasPayments.MapPost("/pix", async (
         var concurrentPayment = await db.SaasPayments.Find(x => x.PendingKey == user.CompanyId)
             .FirstOrDefaultAsync(cancellationToken);
         if (concurrentPayment?.ProviderPaymentId is not { Length: > 0 } concurrentPaymentId)
-            throw new InvalidOperationException("A cobrança está sendo criada. Aguarde alguns segundos e tente novamente.");
+        {
+            if (concurrentPayment?.ProviderSubscriptionId is { Length: > 0 } concurrentSubscriptionId)
+            {
+                var subscriptionCharge = await asaas.GetPendingSubscriptionChargeAsync(concurrentSubscriptionId, cancellationToken);
+                concurrentPayment.ProviderPaymentId = subscriptionCharge.PaymentId;
+                concurrentPayment.DueDate = DateTime.TryParse(subscriptionCharge.DueDate, out var subscriptionDueDate)
+                    ? subscriptionDueDate.Date
+                    : concurrentPayment.DueDate;
+                concurrentPayment.UpdatedDate = DateTime.UtcNow;
+                await db.SaasPayments.ReplaceOneAsync(x => x.Id == concurrentPayment.Id, concurrentPayment, cancellationToken: cancellationToken);
+                return Results.Ok(new
+                {
+                    payment = PublicAsaasPayment(concurrentPayment),
+                    pix = new
+                    {
+                        copyPaste = subscriptionCharge.Payload,
+                        encodedImage = subscriptionCharge.EncodedImage,
+                        invoiceUrl = subscriptionCharge.InvoiceUrl,
+                        dueDate = subscriptionCharge.DueDate,
+                        expiresAt = subscriptionCharge.ExpiresAt,
+                        reused = true
+                    }
+                });
+            }
+            throw new InvalidOperationException("A assinatura está sendo criada. Aguarde alguns segundos e tente novamente.");
+        }
 
         var concurrentCharge = await asaas.GetPixChargeAsync(concurrentPaymentId, cancellationToken);
         return Results.Ok(new
@@ -353,8 +401,13 @@ asaasPayments.MapPost("/pix", async (
     }
     try
     {
-        var charge = await asaas.CreatePixChargeAsync(user, payment, cpfCnpj, cancellationToken);
-        payment.ProviderCustomerId = charge.CustomerId;
+        var subscription = await asaas.CreatePixSubscriptionAsync(user, payment, cpfCnpj, cancellationToken);
+        payment.ProviderCustomerId = subscription.CustomerId;
+        payment.ProviderSubscriptionId = subscription.SubscriptionId;
+        payment.UpdatedDate = DateTime.UtcNow;
+        await db.SaasPayments.ReplaceOneAsync(x => x.Id == payment.Id, payment, cancellationToken: cancellationToken);
+
+        var charge = await asaas.GetPendingSubscriptionChargeAsync(subscription.SubscriptionId, cancellationToken);
         payment.ProviderPaymentId = charge.PaymentId;
         payment.DueDate = DateTime.TryParse(charge.DueDate, out var dueDate) ? dueDate.Date : null;
         payment.UpdatedDate = DateTime.UtcNow;
@@ -374,7 +427,8 @@ asaasPayments.MapPost("/pix", async (
     }
     catch
     {
-        await db.SaasPayments.DeleteOneAsync(x => x.Id == payment.Id, cancellationToken);
+        if (string.IsNullOrWhiteSpace(payment.ProviderSubscriptionId))
+            await db.SaasPayments.DeleteOneAsync(x => x.Id == payment.Id, cancellationToken);
         throw;
     }
 }).RequireRateLimiting("payment");
@@ -397,11 +451,51 @@ asaasPayments.MapPost("/webhook", async (
     var eventId = body["id"]?.ToString();
     var eventName = body["event"]?.ToString();
     var providerPaymentId = body["payment"]?["id"]?.ToString();
+    var providerSubscriptionId = body["payment"]?["subscription"]?.ToString();
     if (string.IsNullOrWhiteSpace(eventId) || string.IsNullOrWhiteSpace(providerPaymentId))
         return Results.Ok(new { ignored = true });
 
     var payment = await db.SaasPayments.Find(x => x.ProviderPaymentId == providerPaymentId)
         .FirstOrDefaultAsync(cancellationToken);
+    if (payment is null && !string.IsNullOrWhiteSpace(providerSubscriptionId) &&
+        eventName is "PAYMENT_RECEIVED" or "PAYMENT_CONFIRMED")
+    {
+        var subscription = await db.SaasPayments.Find(x => x.ProviderSubscriptionId == providerSubscriptionId)
+            .SortByDescending(x => x.CreatedDate)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (subscription is not null)
+        {
+            // A primeira cobrança reutiliza o registro da assinatura. Nas
+            // renovações, preservamos cada mês como um lançamento próprio.
+            if (string.IsNullOrWhiteSpace(subscription.ProviderPaymentId))
+            {
+                subscription.ProviderPaymentId = providerPaymentId;
+                payment = subscription;
+            }
+            else
+            {
+                payment = new SaasPayment
+                {
+                    CompanyId = subscription.CompanyId,
+                    UserId = subscription.UserId,
+                    PlanTier = subscription.PlanTier,
+                    Amount = subscription.Amount,
+                    ProviderCustomerId = subscription.ProviderCustomerId,
+                    ProviderSubscriptionId = subscription.ProviderSubscriptionId,
+                    ProviderPaymentId = providerPaymentId
+                };
+                try
+                {
+                    await db.SaasPayments.InsertOneAsync(payment, cancellationToken: cancellationToken);
+                }
+                catch (MongoWriteException exception) when (exception.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+                {
+                    payment = await db.SaasPayments.Find(x => x.ProviderPaymentId == providerPaymentId)
+                        .FirstOrDefaultAsync(cancellationToken);
+                }
+            }
+        }
+    }
     if (payment is null || payment.ProcessedWebhookEventId == eventId)
         return Results.Ok(new { received = true });
 
@@ -414,6 +508,8 @@ asaasPayments.MapPost("/webhook", async (
             .GetPaymentAsync(payment.ProviderPaymentId, cancellationToken);
         if (providerPayment.Id != payment.ProviderPaymentId ||
             providerPayment.BillingType != "PIX" ||
+            (!string.IsNullOrWhiteSpace(payment.ProviderSubscriptionId) &&
+             providerPayment.SubscriptionId != payment.ProviderSubscriptionId) ||
             providerPayment.Status is not ("RECEIVED" or "CONFIRMED") ||
             Math.Abs(providerPayment.Value - payment.Amount) > 0.01m)
         {
@@ -1477,6 +1573,7 @@ static object PublicAsaasPayment(SaasPayment payment) => new
     planTier = payment.PlanTier,
     amount = payment.Amount,
     status = payment.Status,
+    recurring = !string.IsNullOrWhiteSpace(payment.ProviderSubscriptionId),
     dueDate = payment.DueDate ?? payment.CreatedDate.AddDays(7),
     paidAt = payment.PaidAt,
     createdDate = payment.CreatedDate

@@ -195,7 +195,7 @@ class _AppShellState extends State<AppShell> {
     final api = widget.controller.api;
     final items = <_NavItem>[
       _NavItem(
-        'Principal',
+        'Início',
         'Dashboard',
         Icons.dashboard_outlined,
         () => DashboardScreen(
@@ -205,7 +205,7 @@ class _AppShellState extends State<AppShell> {
         ),
       ),
       _NavItem(
-        'Principal',
+        'Início',
         'Notificações',
         Icons.notifications_outlined,
         () => NotificationCenterScreen(
@@ -214,13 +214,13 @@ class _AppShellState extends State<AppShell> {
         ),
       ),
       _NavItem(
-        'Principal',
+        'Cadastros',
         'Clientes',
         EntityCatalog.clients.icon,
         () => EntityScreen(api: api, config: EntityCatalog.clients),
       ),
       _NavItem(
-        'Principal',
+        'Cadastros',
         'Produtos',
         EntityCatalog.products.icon,
         () => ProductsScreen(
@@ -229,73 +229,73 @@ class _AppShellState extends State<AppShell> {
         ),
       ),
       _NavItem(
-        'Principal',
+        'Cadastros',
         'Kits',
         EntityCatalog.kits.icon,
         () => KitsScreen(api: api),
         feature: PlanFeature.kits,
       ),
       _NavItem(
-        'Principal',
+        'Cadastros',
         'Categorias',
         EntityCatalog.categories.icon,
         () => CategoriesScreen(api: api),
       ),
       _NavItem(
-        'Produção',
+        'Cadastros',
         'Equipamentos',
         EntityCatalog.equipments.icon,
         () => EntityScreen(api: api, config: EntityCatalog.equipments),
       ),
       _NavItem(
-        'Produção',
+        'Cadastros',
         'Insumos',
         EntityCatalog.supplies.icon,
         () => SuppliesScreen(api: api),
       ),
       _NavItem(
-        'Produção',
+        'Operação',
         'Ordens de Produção',
         EntityCatalog.orders.icon,
         () => ProductionScreen(api: api),
         feature: PlanFeature.production,
       ),
       _NavItem(
-        'Produção',
+        'Operação',
         'Orçamentos',
         EntityCatalog.quotes.icon,
         () => QuotesScreen(api: api),
       ),
       _NavItem(
-        'Comercial',
+        'Operação',
         'Pedidos',
         EntityCatalog.customerOrders.icon,
         () => EntityScreen(api: api, config: EntityCatalog.customerOrders),
         feature: PlanFeature.orders,
       ),
       _NavItem(
-        'Comercial',
+        'Operação',
         'Vendas',
         Icons.shopping_cart_outlined,
         () => SalesScreen(api: api),
         feature: PlanFeature.orders,
       ),
       _NavItem(
-        'Comercial',
+        'Cadastros',
         'Vendedores',
         EntityCatalog.vendors.icon,
         () => EntityScreen(api: api, config: EntityCatalog.vendors),
         feature: PlanFeature.vendors,
       ),
       _NavItem(
-        'Comercial',
+        'Gestão',
         'Calc. Marketplace',
         Icons.calculate_outlined,
         () => MarketplaceCalculatorScreen(api: api),
         feature: PlanFeature.marketplace,
       ),
       _NavItem(
-        'Comercial',
+        'Gestão',
         'Taxas de Marketplace',
         EntityCatalog.marketplaceFees.icon,
         () => MarketplaceFeesScreen(api: api),
@@ -714,7 +714,7 @@ class _NavItem {
   final String? feature;
 }
 
-class _Sidebar extends StatelessWidget {
+class _Sidebar extends StatefulWidget {
   const _Sidebar({
     required this.items,
     required this.selected,
@@ -726,8 +726,36 @@ class _Sidebar extends StatelessWidget {
   final ValueChanged<int> onSelect;
 
   @override
+  State<_Sidebar> createState() => _SidebarState();
+}
+
+class _SidebarState extends State<_Sidebar> {
+  late final Set<String> _expandedGroups;
+
+  @override
+  void initState() {
+    super.initState();
+    _expandedGroups = {'Início', widget.items[widget.selected].group};
+  }
+
+  @override
+  void didUpdateWidget(covariant _Sidebar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.items.isNotEmpty && widget.selected < widget.items.length) {
+      _expandedGroups.add(widget.items[widget.selected].group);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final groups = <String, List<_SidebarEntry>>{};
+    for (var index = 0; index < widget.items.length; index++) {
+      final item = widget.items[index];
+      groups.putIfAbsent(item.group, () => []).add(
+        _SidebarEntry(index: index, item: item),
+      );
+    }
     return DecoratedBox(
       decoration: BoxDecoration(
         color: dark ? const Color(0xFF181A1F) : const Color(0xFFFAFAFA),
@@ -751,68 +779,97 @@ class _Sidebar extends StatelessWidget {
           ),
           const Divider(height: 1),
           Expanded(
-            child: ListView.builder(
+            child: ListView(
               padding: const EdgeInsets.fromLTRB(12, 16, 12, 20),
-              itemCount: items.length,
-              itemBuilder: (context, index) {
-                final item = items[index];
-                final showGroup =
-                    index == 0 || items[index - 1].group != item.group;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (showGroup)
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          12,
-                          index == 0 ? 0 : 12,
-                          12,
-                          6,
-                        ),
-                        child: Text(
-                          item.group.toUpperCase(),
-                          style: TextStyle(
-                            fontSize: 11,
-                            height: 1.2,
-                            letterSpacing: .75,
-                            fontWeight: FontWeight.w700,
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant
-                                .withValues(alpha: .62),
-                          ),
+              children: groups.entries.map((entry) {
+                final group = entry.key;
+                final entries = entry.value;
+                final expanded = _expandedGroups.contains(group);
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Theme(
+                    data: Theme.of(context).copyWith(
+                      dividerColor: Colors.transparent,
+                      splashColor: Colors.transparent,
+                      highlightColor: Colors.transparent,
+                    ),
+                    child: ExpansionTile(
+                      key: ValueKey('sidebar-group-$group-$expanded'),
+                      initiallyExpanded: expanded,
+                      maintainState: true,
+                      dense: true,
+                      tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+                      childrenPadding: EdgeInsets.zero,
+                      leading: Icon(_groupIcon(group), size: 18),
+                      title: Text(
+                        group,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          letterSpacing: .35,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 2),
-                      child: Material(
-                        color: Colors.transparent,
-                        child: ListTile(
-                          selected: index == selected,
-                          leading: Icon(item.icon, size: 18),
-                          horizontalTitleGap: 12,
-                          title: Text(
-                            item.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
+                      onExpansionChanged: (value) => setState(() {
+                        if (value) {
+                          _expandedGroups.add(group);
+                        } else {
+                          _expandedGroups.remove(group);
+                        }
+                      }),
+                      children: entries.map((entry) {
+                        final item = entry.item;
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 2),
+                          child: Material(
+                            color: Colors.transparent,
+                            child: ListTile(
+                              contentPadding: const EdgeInsets.only(
+                                left: 20,
+                                right: 12,
+                              ),
+                              selected: entry.index == widget.selected,
+                              leading: Icon(item.icon, size: 18),
+                              horizontalTitleGap: 12,
+                              title: Text(
+                                item.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              onTap: () => widget.onSelect(entry.index),
                             ),
                           ),
-                          onTap: () => onSelect(index),
-                        ),
-                      ),
+                        );
+                      }).toList(),
                     ),
-                  ],
+                  ),
                 );
-              },
+              }).toList(),
             ),
           ),
         ],
       ),
     );
   }
+
+  IconData _groupIcon(String group) => switch (group) {
+    'Início' => Icons.home_outlined,
+    'Cadastros' => Icons.library_add_outlined,
+    'Operação' => Icons.precision_manufacturing_outlined,
+    'Gestão' => Icons.insights_outlined,
+    'Sistema' => Icons.settings_suggest_outlined,
+    _ => Icons.folder_outlined,
+  };
+}
+
+class _SidebarEntry {
+  const _SidebarEntry({required this.index, required this.item});
+
+  final int index;
+  final _NavItem item;
 }
 
 class _Topbar extends StatelessWidget {

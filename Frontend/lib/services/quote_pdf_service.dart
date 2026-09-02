@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:printing/printing.dart';
@@ -56,6 +57,13 @@ class QuotePdfService {
       marketplaceFee: marketplaceFee,
     );
     final fileName = quotePdfFileName(quote, client: client);
+    // Android não oferece um seletor de local consistente em todos os aparelhos.
+    // O painel nativo permite salvar em Arquivos ou encaminhar o PDF sem perder
+    // o documento gerado.
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      await Printing.sharePdf(bytes: bytes, filename: fileName);
+      return true;
+    }
     final location = await getSaveLocation(
       suggestedName: fileName,
       confirmButtonText: 'Salvar',

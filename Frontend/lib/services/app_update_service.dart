@@ -122,7 +122,9 @@ class AppUpdateService extends ChangeNotifier {
     downloadedPath = preferences.getString(_downloadPathKey);
     _backgroundDownloadId = preferences.getInt(_backgroundIdKey);
     _periodic = Timer.periodic(checkInterval, (_) => unawaited(check()));
-    if (api.isOnline) unawaited(check());
+    // A primeira verificação acontece antes de liberar a navegação. Assim,
+    // versões marcadas como obrigatórias não deixam o usuário entrar no app.
+    if (api.isOnline) await check(force: true);
   }
 
   Future<AppVersionInfo?> check({bool force = false}) async {

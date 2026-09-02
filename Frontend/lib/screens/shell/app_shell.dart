@@ -97,9 +97,7 @@ class _AppShellState extends State<AppShell> {
     final updates = widget.controller.updates;
     final info = updates.available;
     if (info == null || !mounted) return;
-    final blockOnline =
-        updates.mandatory &&
-        widget.controller.api.dataMode == DataMode.onlineSync;
+    final blockOnline = updates.mandatory;
     await showDialog<void>(
       context: context,
       barrierDismissible: !blockOnline,
@@ -127,8 +125,8 @@ class _AppShellState extends State<AppShell> {
                 if (blockOnline) ...[
                   const SizedBox(height: 10),
                   const Text(
-                    'Esta versão não é mais compatível com os serviços online. '
-                    'O modo somente local continua acessível sem bloqueio.',
+                    'Esta versão não é mais compatível. Atualize o aplicativo '
+                    'para continuar usando o Gabiru System.',
                   ),
                 ],
                 if (info.releaseNotes.isNotEmpty) ...[
@@ -152,7 +150,6 @@ class _AppShellState extends State<AppShell> {
             FilledButton.icon(
               onPressed: () {
                 Navigator.pop(context);
-                _selectLabel('Configurações');
                 if (updates.phase == AppUpdatePhase.ready) {
                   updates.install();
                 } else {

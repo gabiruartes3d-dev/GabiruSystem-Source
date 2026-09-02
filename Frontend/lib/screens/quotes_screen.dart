@@ -9,6 +9,7 @@ import '../core/formatters.dart';
 import '../core/product_kits.dart';
 import '../models/entity_catalog.dart';
 import '../services/quote_naming.dart';
+import '../services/card_installments.dart';
 import '../services/quote_pdf_service.dart';
 import '../services/quote_share_message.dart';
 import '../widgets/app_search_field.dart';
@@ -227,6 +228,7 @@ class _QuotesScreenState extends State<QuotesScreen> {
           quote: item,
           client: _clientFor(item),
           company: _companyFor(item),
+          marketplaceFee: _feeFor(item),
         ),
       ),
     );
@@ -482,23 +484,147 @@ class _QuotesScreenState extends State<QuotesScreen> {
   Widget _table(List<Map<String, dynamic>> items, bool wide) {
     if (!wide) {
       return Column(
-        children: items
-            .map(
-              (item) => Card(
-                child: ListTile(
-                  title: Text(_quoteName(item)),
-                  subtitle: Text(
-                    '${formatDate(item['quote_date'])} · ${formatMoney(asDouble(item['final_total'] ?? item['total']))}',
-                  ),
-                  onTap: () => _view(item),
-                  trailing: PopupMenuButton<String>(
-                    onSelected: (value) => _action(value, item),
-                    itemBuilder: (_) => _quoteMenu(),
+        children: items.map((item) {
+          final itemCount = (item['items'] as List?)?.length ?? 0;
+          final clientName = item['client_name']?.toString().trim();
+          final deliveryDate = item['delivery_date']?.toString() ?? '';
+          final payment = switch (item['payment_method']?.toString()) {
+            'cash' => 'Dinheiro',
+            'card' => 'Cartão',
+            'transfer' => 'Transferência',
+            'boleto' => 'Boleto',
+            _ => 'PIX',
+          };
+          final theme = Theme.of(context);
+
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: Card(
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => _view(item),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _quoteName(item),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                if (clientName?.isNotEmpty == true) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    clientName!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          PopupMenuButton<String>(
+                            onSelected: (value) => _action(value, item),
+                            itemBuilder: (_) => _quoteMenu(),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          _StatusChip(item['status']?.toString() ?? 'draft'),
+                          _QuoteListInfo(
+                            icon: Icons.calendar_today_outlined,
+                            label: formatDate(item['quote_date']),
+                          ),
+                          _QuoteListInfo(
+                            icon: Icons.inventory_2_outlined,
+                            label:
+                                '$itemCount ${itemCount == 1 ? 'item' : 'itens'}',
+                          ),
+                          if (deliveryDate.isNotEmpty)
+                            _QuoteListInfo(
+                              icon: Icons.local_shipping_outlined,
+                              label: 'Entrega ${formatDate(deliveryDate)}',
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Divider(
+                        height: 1,
+                        color: theme.colorScheme.outlineVariant,
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Icon(
+                            payment == 'Cartão'
+                                ? Icons.credit_card_outlined
+                                : Icons.payments_outlined,
+                            size: 18,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              payment,
+                              style: TextStyle(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                'TOTAL',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                formatMoney(
+                                  asDouble(
+                                    item['final_total'] ?? item['total'],
+                                  ),
+                                ),
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                  color: theme.colorScheme.primary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
               ),
-            )
-            .toList(),
+            ),
+          );
+        }).toList(),
       );
     }
     return Card(
@@ -668,11 +794,13 @@ class _QuotePreview extends StatelessWidget {
     required this.quote,
     required this.client,
     required this.company,
+    required this.marketplaceFee,
   });
 
   final Map<String, dynamic> quote;
   final Map<String, dynamic>? client;
   final Map<String, dynamic>? company;
+  final Map<String, dynamic>? marketplaceFee;
 
   List<Map<String, dynamic>> get _items => quote['items'] is List
       ? (quote['items'] as List)
@@ -690,6 +818,15 @@ class _QuotePreview extends StatelessWidget {
         );
 
   double get _total => asDouble(quote['final_total'] ?? quote['total']);
+  double get _base => asDouble(quote['subtotal']) > 0
+      ? asDouble(quote['subtotal']) +
+            (asDouble(quote['marketplace_fee_value']) > 0
+                ? asDouble(quote['marketplace_fee_value'])
+                : asDouble(quote['subtotal']) *
+                          asDouble(marketplaceFee?['percentage']) /
+                          100 +
+                      asDouble(marketplaceFee?['fixed_value']))
+      : _subtotal;
 
   @override
   Widget build(BuildContext context) {
@@ -765,6 +902,21 @@ class _QuotePreview extends StatelessWidget {
                 'Vendedor: ${quote['vendor_name']?.toString().trim().isNotEmpty == true ? quote['vendor_name'] : '-'}',
                 style: TextStyle(fontSize: 12, color: muted),
               ),
+              if ((client?['email']?.toString() ?? '').isNotEmpty)
+                Text(
+                  'E-mail: ${client!['email']}',
+                  style: TextStyle(fontSize: 12, color: muted),
+                ),
+              if ((quote['delivery_date']?.toString() ?? '').isNotEmpty)
+                Text(
+                  'Previsão de entrega: ${formatDate(quote['delivery_date'])}',
+                  style: TextStyle(fontSize: 12, color: muted),
+                ),
+              if ((quote['valid_until']?.toString() ?? '').isNotEmpty)
+                Text(
+                  'Válido até: ${formatDate(quote['valid_until'])}',
+                  style: TextStyle(fontSize: 12, color: muted),
+                ),
             ],
           ),
         ),
@@ -885,8 +1037,8 @@ class _QuotePreview extends StatelessWidget {
         LayoutBuilder(
           builder: (context, constraints) {
             final tables = [
-              _InstallmentPreview(start: 1, total: _subtotal),
-              _InstallmentPreview(start: 7, total: _subtotal),
+              _InstallmentPreview(start: 1, total: _base),
+              _InstallmentPreview(start: 7, total: _base),
             ];
             return constraints.maxWidth < 560
                 ? Column(
@@ -1003,8 +1155,8 @@ class _InstallmentPreview extends StatelessWidget {
     child: Column(
       children: List.generate(6, (index) {
         final count = start + index;
-        final rate = (count - 1) * 2;
-        final finalValue = total * (1 + rate / 100);
+        final rate = cardInstallmentRate(count);
+        final finalValue = cardInstallmentTotal(total, count);
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
           color: index.isEven
@@ -1015,13 +1167,16 @@ class _InstallmentPreview extends StatelessWidget {
               SizedBox(
                 width: 34,
                 child: Text(
-                  '$count×',
+                  '${count}x',
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
               ),
               SizedBox(
-                width: 44,
-                child: Text('+$rate%', style: const TextStyle(fontSize: 12)),
+                width: 54,
+                child: Text(
+                  '+${rate.toStringAsFixed(2)}%',
+                  style: const TextStyle(fontSize: 12),
+                ),
               ),
               Expanded(
                 child: Text(
@@ -1053,6 +1208,39 @@ class _StatusChip extends StatelessWidget {
     return Chip(
       label: Text(labels[value] ?? value),
       visualDensity: VisualDensity.compact,
+    );
+  }
+}
+
+class _QuoteListInfo extends StatelessWidget {
+  const _QuoteListInfo({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(7),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1160,7 +1348,10 @@ class _QuoteWizardState extends State<_QuoteWizard> {
       : _payment == 'cash'
       ? _base * asDouble(_cashDiscount.text) / 100
       : 0;
-  double get _total => _base - _discount;
+  double get _total => _payment == 'card'
+      ? cardInstallmentTotal(_base, _installments)
+      : _base - _discount;
+  double get _cardInterest => _payment == 'card' ? _total - _base : 0;
 
   void _addProduct() {
     final product = _find(widget.products, _productId);
@@ -1204,6 +1395,7 @@ class _QuoteWizardState extends State<_QuoteWizard> {
           )
           .toList(),
       'subtotal': _subtotal,
+      'marketplace_fee_value': _feeValue,
       'total': _total,
       'final_total': _total,
       'status': widget.initial?['status'] ?? 'draft',
@@ -1212,6 +1404,10 @@ class _QuoteWizardState extends State<_QuoteWizard> {
       'installments': _installments,
       'pix_discount': asDouble(_pixDiscount.text),
       'cash_discount': asDouble(_cashDiscount.text),
+      'card_interest_rate': _payment == 'card'
+          ? cardInstallmentRate(_installments)
+          : 0,
+      'card_interest_value': _cardInterest,
       'payment_terms': _paymentTerms.text.trim(),
       'marketplace_fee_id': _feeId,
       'marketplace_fee_name': _fee?['name'] ?? '',
@@ -1436,42 +1632,45 @@ class _QuoteWizardState extends State<_QuoteWizard> {
         ),
       ..._items.indexed.map((entry) {
         final item = entry.$2;
-        return Card(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(item['product_name']?.toString() ?? 'Produto'),
-                ),
-                SizedBox(
-                  width: 70,
-                  child: TextFormField(
-                    initialValue: '${item['quantity']}',
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Qtd'),
-                    onChanged: (value) =>
-                        setState(() => item['quantity'] = asDouble(value)),
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(item['product_name']?.toString() ?? 'Produto'),
                   ),
-                ),
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: 110,
-                  child: TextFormField(
-                    initialValue: '${item['unit_price']}',
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
+                  SizedBox(
+                    width: 70,
+                    child: TextFormField(
+                      initialValue: '${item['quantity']}',
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Qtd'),
+                      onChanged: (value) =>
+                          setState(() => item['quantity'] = asDouble(value)),
                     ),
-                    decoration: const InputDecoration(labelText: 'Preço'),
-                    onChanged: (value) =>
-                        setState(() => item['unit_price'] = asDouble(value)),
                   ),
-                ),
-                IconButton(
-                  onPressed: () => setState(() => _items.removeAt(entry.$1)),
-                  icon: const Icon(Icons.delete_outline),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    width: 110,
+                    child: TextFormField(
+                      initialValue: '${item['unit_price']}',
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: const InputDecoration(labelText: 'Preço'),
+                      onChanged: (value) =>
+                          setState(() => item['unit_price'] = asDouble(value)),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => setState(() => _items.removeAt(entry.$1)),
+                    icon: const Icon(Icons.delete_outline),
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -1643,6 +1842,7 @@ class _QuoteWizardState extends State<_QuoteWizard> {
           _line('Subtotal', _subtotal),
           if (_feeValue > 0) _line('Taxa marketplace', _feeValue),
           if (_discount > 0) _line('Desconto', -_discount),
+          if (_cardInterest > 0) _line('Juros do cartão', _cardInterest),
           const Divider(),
           _line('Total final', _total, bold: true),
         ],

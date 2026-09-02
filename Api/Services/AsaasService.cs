@@ -63,6 +63,33 @@ public sealed class AsaasService(HttpClient httpClient, IConfiguration configura
         return await GetPixChargeAsync(paymentId, cancellationToken);
     }
 
+    public async Task<AsaasSubscriptionStatus> GetSubscriptionAsync(
+        string subscriptionId,
+        CancellationToken cancellationToken)
+    {
+        EnsureConfigured();
+        var subscription = await SendAsync("consultar a assinatura", HttpMethod.Get,
+            $"/subscriptions/{Uri.EscapeDataString(subscriptionId)}", null, cancellationToken);
+        return new AsaasSubscriptionStatus(
+            subscription["id"]?.ToString() ?? subscriptionId,
+            subscription["status"]?.ToString()?.Trim().ToUpperInvariant() ?? string.Empty,
+            subscription["value"]?.GetValue<decimal?>() ?? 0m);
+    }
+
+    public async Task CancelSubscriptionAsync(string subscriptionId, CancellationToken cancellationToken)
+    {
+        EnsureConfigured();
+        await SendAsync("cancelar a assinatura", HttpMethod.Delete,
+            $"/subscriptions/{Uri.EscapeDataString(subscriptionId)}", null, cancellationToken);
+    }
+
+    public async Task CancelPaymentAsync(string paymentId, CancellationToken cancellationToken)
+    {
+        EnsureConfigured();
+        await SendAsync("cancelar a cobrança pendente", HttpMethod.Delete,
+            $"/payments/{Uri.EscapeDataString(paymentId)}", null, cancellationToken);
+    }
+
     public async Task<AsaasPixCharge> CreatePixChargeAsync(
         AppUser user,
         SaasPayment payment,
@@ -229,6 +256,11 @@ public sealed record AsaasPixCharge(
 public sealed record AsaasSubscription(
     string CustomerId,
     string SubscriptionId);
+
+public sealed record AsaasSubscriptionStatus(
+    string Id,
+    string Status,
+    decimal Value);
 
 public sealed record AsaasPaymentStatus(
     string Id,

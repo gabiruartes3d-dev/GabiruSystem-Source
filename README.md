@@ -27,6 +27,29 @@ dotnet run --project Api/Gabiru.Api.csproj
 
 A API local usa `http://localhost:5080`. Em produção, configure `ConnectionStrings__MongoDb` e as demais opções por variáveis de ambiente ou cofre de segredos.
 
+## Cobranças PIX pelo Asaas
+
+O sistema gera cobranças PIX dinâmicas para os planos pagos e atualiza o plano
+somente depois da confirmação do webhook. Configure os segredos exclusivamente
+no servidor da API (ou Azure App Service), nunca no aplicativo Flutter:
+
+```text
+Asaas__ApiKey=$aact_hmlg_ou_$aact_prod_sua_chave
+Asaas__WebhookToken=token-aleatorio-com-pelo-menos-32-caracteres
+Asaas__Environment=sandbox
+```
+
+Para produção, altere `Asaas__Environment` para `production` e utilize a chave
+de produção correspondente. No painel do Asaas, crie um webhook para:
+
+```text
+https://mongoloide.azurewebsites.net/api/payments/asaas/webhook
+```
+
+Configure o mesmo token em “Token de autenticação” e selecione pelo menos os
+eventos `PAYMENT_RECEIVED`, `PAYMENT_CONFIRMED`, `PAYMENT_OVERDUE`,
+`PAYMENT_DELETED` e `PAYMENT_REFUNDED`.
+
 ## Executar o Flutter
 
 ```powershell

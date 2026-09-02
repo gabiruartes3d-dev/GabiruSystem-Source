@@ -5,6 +5,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../core/formatters.dart';
+import 'card_installments.dart';
 import 'quote_naming.dart';
 
 class QuotePdfBuilder {
@@ -47,6 +48,9 @@ class QuotePdfBuilder {
         ? asDouble(quote['final_total'] ?? quote['total'])
         : base;
     final discount = (base - finalTotal).clamp(0, double.infinity).toDouble();
+    final cardInterest = quote['payment_method']?.toString() == 'card'
+        ? (finalTotal - base).clamp(0, double.infinity).toDouble()
+        : 0.0;
     final companyName = company?['name']?.toString().trim().isNotEmpty == true
         ? company!['name'].toString()
         : 'Gabiru Artes 3D';
@@ -328,6 +332,10 @@ class QuotePdfBuilder {
                   pw.SizedBox(height: 4),
                   _totalRow('Desconto:', -discount, dark, dark),
                 ],
+                if (cardInterest > 0) ...[
+                  pw.SizedBox(height: 4),
+                  _totalRow('Juros do cartão:', cardInterest, dark, dark),
+                ],
               ],
             ),
           ),
@@ -364,7 +372,7 @@ class QuotePdfBuilder {
           pw.SizedBox(height: 7),
           _selectedPaymentTable(quote, finalTotal, border, dark),
           pw.SizedBox(height: 11),
-          _installmentComparisonTable(finalTotal, border, dark),
+          _installmentComparisonTable(base, border, dark),
           if ((quote['payment_terms']?.toString() ?? '').trim().isNotEmpty ||
               (quote['notes']?.toString() ?? '').trim().isNotEmpty) ...[
             pw.SizedBox(height: 14),
@@ -528,9 +536,9 @@ class QuotePdfBuilder {
     );
 
     List<pw.Widget> installmentCells(int count) {
-      final rate = (count - 1) * 2;
-      final total = base * (1 + rate / 100);
-      final label = rate == 0 ? 'Cartão' : 'Cartão (+$rate%)';
+      final rate = cardInstallmentRate(count);
+      final total = cardInstallmentTotal(base, count);
+      final label = 'Cartão (+${rate.toStringAsFixed(2)}%)';
       return [
         cell(label),
         cell('${count}x', align: pw.TextAlign.right),

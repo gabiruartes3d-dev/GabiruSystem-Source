@@ -75,6 +75,17 @@ public sealed class OAuthState
     public DateTime ExpiresAt { get; set; }
 }
 
+public sealed class OAuthCompletion
+{
+    [BsonId]
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public required string TicketHash { get; set; }
+    public required string UserId { get; set; }
+    public DateTime ExpiresAt { get; set; }
+    [BsonIgnoreIfNull]
+    public DateTime? UsedAt { get; set; }
+}
+
 public sealed class SaasPayment
 {
     [BsonId]

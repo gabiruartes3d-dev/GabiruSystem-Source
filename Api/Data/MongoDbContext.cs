@@ -36,6 +36,7 @@ public sealed class MongoDbContext
     public IMongoCollection<VerificationCode> VerificationCodes => database.GetCollection<VerificationCode>("verification_codes");
     public IMongoCollection<PasswordResetToken> PasswordResetTokens => database.GetCollection<PasswordResetToken>("password_reset_tokens");
     public IMongoCollection<OAuthState> OAuthStates => database.GetCollection<OAuthState>("oauth_states");
+    public IMongoCollection<OAuthCompletion> OAuthCompletions => database.GetCollection<OAuthCompletion>("oauth_completions");
     public IMongoCollection<SaasPayment> SaasPayments => database.GetCollection<SaasPayment>("saas_payments");
     public IMongoCollection<EntityRecord> EntityRecords => database.GetCollection<EntityRecord>("entity_records");
     public IMongoCollection<SystemMigration> SystemMigrations => database.GetCollection<SystemMigration>("system_migrations");
@@ -106,6 +107,16 @@ public sealed class MongoDbContext
             new CreateIndexModel<OAuthState>(
                 Builders<OAuthState>.IndexKeys.Ascending(x => x.ExpiresAt),
                 new CreateIndexOptions { ExpireAfter = TimeSpan.Zero, Name = "ttl_oauth_state_expires_at" })
+        ], cancellationToken);
+
+        await OAuthCompletions.Indexes.CreateManyAsync(
+        [
+            new CreateIndexModel<OAuthCompletion>(
+                Builders<OAuthCompletion>.IndexKeys.Ascending(x => x.TicketHash),
+                new CreateIndexOptions { Unique = true, Name = "ux_oauth_completion_ticket_hash" }),
+            new CreateIndexModel<OAuthCompletion>(
+                Builders<OAuthCompletion>.IndexKeys.Ascending(x => x.ExpiresAt),
+                new CreateIndexOptions { ExpireAfter = TimeSpan.Zero, Name = "ttl_oauth_completion_expires_at" })
         ], cancellationToken);
 
         await SaasPayments.Indexes.CreateManyAsync(

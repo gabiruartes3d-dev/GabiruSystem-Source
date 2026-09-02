@@ -161,10 +161,10 @@ class ApiClient extends ChangeNotifier {
 
   Future<void> restoreToken() async {
     final preferences = await SharedPreferences.getInstance();
-    final oauthToken = Uri.base.queryParameters['access_token'];
-    if (oauthToken?.isNotEmpty == true) {
-      await setToken(oauthToken);
-      clearOAuthTokenFromAddressBar();
+    final oauthTicket = Uri.base.queryParameters['oauth_ticket'];
+    if (oauthTicket != null && oauthTicket.isNotEmpty) {
+      await exchangeOAuthTicket(oauthTicket);
+      clearOAuthParametersFromAddressBar();
       return;
     }
     if (!_useSecureStorage) {
@@ -338,6 +338,29 @@ class ApiClient extends ChangeNotifier {
   Future<Map<String, dynamic>> systemUsage() async =>
       Map<String, dynamic>.from(await request('/api/system/usage') as Map);
 
+  Future<Map<String, dynamic>> asaasPaymentStatus() async =>
+      Map<String, dynamic>.from(
+        await request('/api/payments/asaas/status') as Map,
+      );
+
+  Future<List<Map<String, dynamic>>> saasPlans() async =>
+      (await request('/api/saas/plans') as List)
+          .map((item) => Map<String, dynamic>.from(item as Map))
+          .toList();
+
+  Future<Map<String, dynamic>> createAsaasPixPayment(
+    String planTier, {
+    required String cpfCnpj,
+  }) async =>
+      Map<String, dynamic>.from(
+        await request(
+              '/api/payments/asaas/pix',
+              method: 'POST',
+              body: {'planTier': planTier, 'cpfCnpj': cpfCnpj},
+            )
+            as Map,
+      );
+
   Future<Map<String, dynamic>> formatStore({
     required String companyId,
     required String confirmation,
@@ -421,6 +444,19 @@ class ApiClient extends ChangeNotifier {
       method: 'POST',
       body: {'resetToken': token, 'newPassword': password},
     );
+  }
+
+  Future<Map<String, dynamic>> exchangeOAuthTicket(String ticket) async {
+    final result = Map<String, dynamic>.from(
+      await request(
+            '/api/auth/oauth/exchange',
+            method: 'POST',
+            body: {'ticket': ticket},
+          )
+          as Map,
+    );
+    await setToken(result['access_token']?.toString());
+    return result;
   }
 
   Uri googleLoginUri(String returnUrl, {bool android = false}) => Uri.parse(

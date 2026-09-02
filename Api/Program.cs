@@ -64,6 +64,11 @@ builder.Services.AddSingleton<RuntimeMetricsService>();
 builder.Services.AddSingleton<OfflineLicenseService>();
 builder.Services.AddSingleton<AzureManagementService>();
 builder.Services.AddHttpClient();
+builder.Services.Configure<FormOptions>(options =>
+{
+    options.MultipartBodyLengthLimit = 26L * 1024 * 1024;
+    options.ValueLengthLimit = 1_024 * 1_024;
+});
 builder.Services.AddScoped<AsaasService>();
 builder.Services.AddScoped<PlanPricingService>();
 
@@ -88,6 +93,15 @@ builder.Services.AddRateLimiter(options =>
         _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = 4,
+            Window = TimeSpan.FromMinutes(10),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        }));
+    options.AddPolicy("upload", context => RateLimitPartition.GetFixedWindowLimiter(
+        $"upload:{context.Connection.RemoteIpAddress}",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 12,
             Window = TimeSpan.FromMinutes(10),
             QueueLimit = 0,
             AutoReplenishment = true
@@ -286,6 +300,19 @@ asaasPayments.MapPost("/pix", async (
         return Error(StatusCodes.Status400BadRequest, "Informe um CPF ou CNPJ válido para gerar a cobrança PIX.");
     var price = await planPricing.GetAsync(plan.Tier, cancellationToken);
     if (!price.Available) return Error(StatusCodes.Status400BadRequest, "Este plano não está disponível para contratação no momento.");
+
+    var latestSubscription = await db.SaasPayments.Find(x =>
+            x.CompanyId == user.CompanyId &&
+            x.ProviderSubscriptionId != null)
+        .SortByDescending(x => x.CreatedDate)
+        .FirstOrDefaultAsync(cancellationToken);
+    if (latestSubscription?.ProviderSubscriptionId is { Length: > 0 } latestSubscriptionId)
+    {
+        var providerSubscription = await asaas.GetSubscriptionAsync(latestSubscriptionId, cancellationToken);
+        if (providerSubscription.Status == "ACTIVE")
+            return Error(StatusCodes.Status409Conflict,
+                "Já existe uma assinatura mensal ativa para esta empresa. Cancele ou altere a assinatura atual antes de contratar outro plano.");
+    }
 
     var existingPending = await db.SaasPayments.Find(x =>
             x.CompanyId == user.CompanyId &&
@@ -847,17 +874,17 @@ auth.MapPost("/register", async (
     if (existing is not null)
         return Error(StatusCodes.Status409Conflict, existing.IsVerified ? "Este e-mail já está cadastrado." : "Este e-mail aguarda verificação.");
 
-    var isFirstUser = await db.Users.CountDocumentsAsync(
-        Builders<AppUser>.Filter.Empty,
-        cancellationToken: cancellationToken) == 0;
     var (passwordHash, passwordSalt) = AuthService.HashPassword(request.Password!);
     var user = new AppUser
     {
         Email = email,
         PasswordHash = passwordHash,
         PasswordSalt = passwordSalt,
-        Role = isFirstUser ? "admin" : "user",
-        DonoDoSaas = isFirstUser
+        // O privilégio de dono é concedido somente por administração direta
+        // no banco. Nunca por ordem de cadastro, que permitiria corrida na
+        // primeira criação de conta.
+        Role = "user",
+        DonoDoSaas = false
     };
     var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
     await db.Users.InsertOneAsync(user, cancellationToken: cancellationToken);
@@ -1182,17 +1209,14 @@ auth.MapGet("/oauth/google/callback", async (
         .FirstOrDefaultAsync(cancellationToken);
     if (user is null)
     {
-        var isFirstUser = await db.Users.CountDocumentsAsync(
-            Builders<AppUser>.Filter.Empty,
-            cancellationToken: cancellationToken) == 0;
         user = new AppUser
         {
             Email = email,
             FullName = profile?["name"]?.GetValue<string>(),
             GoogleSubject = googleSubject,
             IsVerified = true,
-            Role = isFirstUser ? "admin" : "user",
-            DonoDoSaas = isFirstUser
+            Role = "user",
+            DonoDoSaas = false
         };
         await db.Users.InsertOneAsync(user, cancellationToken: cancellationToken);
     }
@@ -1205,8 +1229,42 @@ auth.MapGet("/oauth/google/callback", async (
         user.UpdatedDate = DateTime.UtcNow;
         await db.Users.ReplaceOneAsync(x => x.Id == user.Id, user, cancellationToken: cancellationToken);
     }
+    var ticket = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48))
+        .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    await db.OAuthCompletions.InsertOneAsync(new OAuthCompletion
+    {
+        TicketHash = AuthService.HashToken(ticket),
+        UserId = user.Id,
+        ExpiresAt = DateTime.UtcNow.AddMinutes(2)
+    }, cancellationToken: cancellationToken);
+    return Results.Redirect(AppendQuery(storedState.ReturnUrl, "oauth_ticket", ticket));
+});
+
+auth.MapPost("/oauth/exchange", async (
+    JsonObject body,
+    MongoDbContext db,
+    AuthService authService,
+    CancellationToken cancellationToken) =>
+{
+    var ticket = body["ticket"]?.ToString() ?? string.Empty;
+    if (ticket.Length < 32) return Error(StatusCodes.Status400BadRequest, "Login Google inválido ou expirado.");
+    var now = DateTime.UtcNow;
+    var completion = await db.OAuthCompletions.FindOneAndUpdateAsync(
+        x => x.TicketHash == AuthService.HashToken(ticket) && x.UsedAt == null && x.ExpiresAt > now,
+        Builders<OAuthCompletion>.Update.Set(x => x.UsedAt, now),
+        new FindOneAndUpdateOptions<OAuthCompletion> { ReturnDocument = ReturnDocument.After },
+        cancellationToken);
+    if (completion is null) return Error(StatusCodes.Status400BadRequest, "Login Google inválido ou expirado.");
+
+    var user = await db.Users.Find(x => x.Id == completion.UserId).FirstOrDefaultAsync(cancellationToken);
+    if (user is null || user.Disabled) return Error(StatusCodes.Status403Forbidden, "Esta conta não pode entrar no sistema.");
     var session = await authService.CreateSessionAsync(user, cancellationToken);
-    return Results.Redirect(AppendQuery(storedState.ReturnUrl, "access_token", session.Token));
+    return Results.Json(new JsonObject
+    {
+        ["access_token"] = session.Token,
+        ["expires_at"] = session.ExpiresAt.ToString("O"),
+        ["user"] = AuthService.ToResponse(user)
+    });
 });
 
 app.MapPost("/api/license/offline", async (
@@ -1452,7 +1510,7 @@ app.MapPost("/api/files", async (
         requireImage: true);
     var url = AbsoluteUploadUrl(context, stored.RelativePath);
     return Results.Json(new JsonObject { ["file_url"] = url });
-});
+}).RequireRateLimiting("upload");
 
 app.MapPost("/api/files/delete", async (
     JsonObject body,
@@ -1563,7 +1621,7 @@ app.MapPost("/api/functions/uploadToOneDrive", async (
         ["name"] = fileName,
         ["storage"] = "local"
     });
-});
+}).RequireRateLimiting("upload");
 
 app.Run();
 

@@ -8,6 +8,7 @@ import '../services/notification_service.dart';
 import '../offline/local_database.dart';
 import 'calculations.dart';
 import 'api_client.dart';
+import 'formatters.dart';
 import 'plan_catalog.dart';
 
 class AppController extends ChangeNotifier {
@@ -38,6 +39,7 @@ class AppController extends ChangeNotifier {
   bool requiresBiometricUnlock = false;
   String? biometricEmail;
   Map<String, dynamic>? user;
+  Map<String, Map<String, dynamic>> _planPrices = {};
   Map<String, dynamic>? company;
 
   bool get isAuthenticated => user != null;
@@ -52,8 +54,31 @@ class AppController extends ChangeNotifier {
 
   String get planTier =>
       PlanCatalog.normalize(company?['plan_tier']?.toString());
+  PlanDefinition planFor(String? tier) {
+    final base = PlanCatalog.get(tier);
+    final price = _planPrices[base.tier];
+    final finalPrice = asDouble(price?['finalPrice'] ?? price?['final_price']);
+    if (finalPrice <= 0 && base.monthlyPrice > 0) return base;
+    return PlanDefinition(
+      tier: base.tier,
+      name: base.name,
+      description: base.description,
+      monthlyPrice: finalPrice,
+      maxUsers: base.maxUsers,
+      features: base.features,
+      highlights: base.highlights,
+      entityLimits: base.entityLimits,
+    );
+  }
+  List<PlanDefinition> get availablePlans => PlanCatalog.all.values
+      .where((plan) => _planPrices[plan.tier]?['available'] != false)
+      .map((plan) => planFor(plan.tier))
+      .toList();
+  String? planDiscountLabel(String tier) =>
+      _planPrices[tier]?['discountLabel']?.toString() ??
+      _planPrices[tier]?['discount_label']?.toString();
   PlanDefinition get currentPlan =>
-      isSaasOwner ? PlanCatalog.get('enterprise') : PlanCatalog.get(planTier);
+      isSaasOwner ? planFor('enterprise') : planFor(planTier);
   bool canUsePlanFeature(String feature) =>
       isSaasOwner || currentPlan.has(feature);
   bool get hasPremiumFeatures =>
@@ -116,6 +141,7 @@ class AppController extends ChangeNotifier {
       user?['id']?.toString() ?? user?['email']?.toString() ?? 'user',
     );
     await _loadCompany();
+    await _loadPlanPrices();
     if (hasPremiumFeatures && api.isOnline) {
       try {
         await entitlements.refresh(api);
@@ -125,6 +151,17 @@ class AppController extends ChangeNotifier {
       }
     }
     notifyListeners();
+  }
+
+  Future<void> _loadPlanPrices() async {
+    try {
+      final plans = await api.saasPlans();
+      _planPrices = {
+        for (final plan in plans) plan['tier'].toString(): plan,
+      };
+    } catch (_) {
+      // Enquanto estiver offline, o catálogo padrão continua disponível.
+    }
   }
 
   Future<void> _loadCompany() async {
@@ -247,9 +284,9 @@ class AppController extends ChangeNotifier {
         uri.path == '/callback';
     if (!isAndroidGoogleCallback) return;
 
-    final token = uri.queryParameters['access_token'];
-    if (token == null || token.isEmpty) return;
-    await api.setToken(token);
+    final ticket = uri.queryParameters['oauth_ticket'];
+    if (ticket == null || ticket.isEmpty) return;
+    await api.exchangeOAuthTicket(ticket);
     await refreshSession();
   }
 

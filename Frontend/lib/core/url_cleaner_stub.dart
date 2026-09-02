@@ -1,1 +1,1 @@
-void clearOAuthTokenFromAddressBar() {}
+void clearOAuthParametersFromAddressBar() {}

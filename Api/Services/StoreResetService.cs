@@ -12,6 +12,7 @@ public sealed class StoreResetService(
     MongoDbContext db,
     IHttpClientFactory httpClientFactory,
     IConfiguration configuration,
+    AsaasService asaas,
     ILogger<StoreResetService> logger)
 {
     public async Task<SaasCompanyDeletionResult?> DeleteCompanyAsync(
@@ -40,6 +41,33 @@ public sealed class StoreResetService(
             .ToListAsync(cancellationToken);
         if (companyUsers.Any(candidate => candidate.DonoDoSaas))
             throw new InvalidOperationException("Uma conta proprietária do SaaS não pode ser removida.");
+
+        // A exclusão local não pode deixar uma recorrência financeira ativa.
+        // Cancela primeiro no provedor; se ele recusar, preserva todos os
+        // dados para que o administrador possa tentar novamente com segurança.
+        if (asaas.IsConfigured)
+        {
+            var providerPayments = await db.SaasPayments
+                .Find(x => x.CompanyId == companyId)
+                .ToListAsync(cancellationToken);
+            foreach (var subscriptionId in providerPayments
+                         .Select(x => x.ProviderSubscriptionId)
+                         .Where(x => !string.IsNullOrWhiteSpace(x))
+                         .Distinct(StringComparer.Ordinal))
+            {
+                var subscription = await asaas.GetSubscriptionAsync(subscriptionId!, cancellationToken);
+                if (subscription.Status == "ACTIVE")
+                    await asaas.CancelSubscriptionAsync(subscriptionId!, cancellationToken);
+            }
+            foreach (var paymentId in providerPayments
+                         .Where(x => x.Status == "PENDING" && string.IsNullOrWhiteSpace(x.ProviderSubscriptionId))
+                         .Select(x => x.ProviderPaymentId)
+                         .Where(x => !string.IsNullOrWhiteSpace(x))
+                         .Distinct(StringComparer.Ordinal))
+            {
+                await asaas.CancelPaymentAsync(paymentId!, cancellationToken);
+            }
+        }
 
         return await DeleteCompanyDataAsync(
             companyId,
@@ -137,6 +165,10 @@ public sealed class StoreResetService(
             try
             {
                 var recordsResult = await db.EntityRecords.DeleteManyAsync(
+                    session,
+                    x => x.CompanyId == companyId,
+                    cancellationToken: cancellationToken);
+                await db.SaasPayments.DeleteManyAsync(
                     session,
                     x => x.CompanyId == companyId,
                     cancellationToken: cancellationToken);

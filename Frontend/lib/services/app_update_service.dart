@@ -114,6 +114,16 @@ class AppUpdateService extends ChangeNotifier {
   double get progress => totalBytes <= 0 ? 0 : receivedBytes / totalBytes;
 
   Future<void> initialize() async {
+    // O catálogo contém APKs Android. A versão web é publicada pelo
+    // navegador/GitHub Pages e não deve ser comparada a esse catálogo.
+    if (!supported) {
+      installedVersion = kIsWeb ? 'web' : 'gerenciada pela loja';
+      installedVersionCode = 0;
+      available = null;
+      phase = AppUpdatePhase.current;
+      notifyListeners();
+      return;
+    }
     try {
       final package = await PackageInfo.fromPlatform();
       installedVersion = package.version;
@@ -132,9 +142,10 @@ class AppUpdateService extends ChangeNotifier {
   }
 
   Future<AppVersionInfo?> check({bool force = false}) async {
-    if (_playStoreDistribution) {
+    if (!supported) {
       available = null;
       phase = AppUpdatePhase.current;
+      notifyListeners();
       return null;
     }
     if (!api.isOnline) return available;

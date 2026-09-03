@@ -487,7 +487,10 @@ class _AppShellState extends State<AppShell> {
                   leading: const CircleAvatar(
                     backgroundColor: Colors.teal,
                     foregroundColor: Colors.white,
-                    child: Icon(Icons.shopping_cart_checkout_outlined, size: 18),
+                    child: Icon(
+                      Icons.shopping_cart_checkout_outlined,
+                      size: 18,
+                    ),
                   ),
                   title: const Text('Novo Item de Compra'),
                   onTap: () => Navigator.pop(context, 'shopping_list'),
@@ -609,6 +612,7 @@ class _AppShellState extends State<AppShell> {
     final shell = LayoutBuilder(
       builder: (context, constraints) {
         final desktop = constraints.maxWidth >= 1024;
+        final compactMobile = constraints.maxWidth < 480;
         if (desktop) {
           final desktopSelected = _selected < 0 ? 0 : _selected;
           final desktopItem = items[desktopSelected];
@@ -686,22 +690,63 @@ class _AppShellState extends State<AppShell> {
                 controller: widget.controller,
                 onPressed: () => _selectLabel('Notificações'),
               ),
-              IconButton(
-                onPressed: _openSearch,
-                tooltip: 'Busca global',
-                icon: const Icon(Icons.search, size: 21),
-              ),
-              IconButton(
-                onPressed: () =>
-                    widget.controller.toggleTheme(!widget.controller.darkMode),
-                tooltip: 'Alternar tema',
-                icon: Icon(
-                  widget.controller.darkMode
-                      ? Icons.light_mode_outlined
-                      : Icons.dark_mode_outlined,
-                  size: 21,
+              if (!compactMobile) ...[
+                IconButton(
+                  onPressed: _openSearch,
+                  tooltip: 'Busca global',
+                  icon: const Icon(Icons.search, size: 21),
                 ),
-              ),
+                IconButton(
+                  onPressed: () => widget.controller.toggleTheme(
+                    !widget.controller.darkMode,
+                  ),
+                  tooltip: 'Alternar tema',
+                  icon: Icon(
+                    widget.controller.darkMode
+                        ? Icons.light_mode_outlined
+                        : Icons.dark_mode_outlined,
+                    size: 21,
+                  ),
+                ),
+              ] else
+                PopupMenuButton<String>(
+                  tooltip: 'Mais ações',
+                  icon: const Icon(Icons.more_vert),
+                  onSelected: (value) {
+                    if (value == 'search') _openSearch();
+                    if (value == 'theme') {
+                      widget.controller.toggleTheme(
+                        !widget.controller.darkMode,
+                      );
+                    }
+                    if (value == 'shortcuts') {
+                      showKeyboardShortcutsDialog(context);
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(
+                      value: 'search',
+                      child: _MobileActionMenuItem(
+                        icon: Icons.search,
+                        label: 'Buscar',
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'theme',
+                      child: _MobileActionMenuItem(
+                        icon: Icons.brightness_6_outlined,
+                        label: 'Alternar tema',
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'shortcuts',
+                      child: _MobileActionMenuItem(
+                        icon: Icons.keyboard_outlined,
+                        label: 'Atalhos de teclado',
+                      ),
+                    ),
+                  ],
+                ),
               _UserMenu(controller: widget.controller, compact: true),
               const SizedBox(width: 8),
             ],
@@ -1109,6 +1154,19 @@ class _SidebarState extends State<_Sidebar> {
     'Sistema' => Icons.settings_suggest_outlined,
     _ => Icons.folder_outlined,
   };
+}
+
+class _MobileActionMenuItem extends StatelessWidget {
+  const _MobileActionMenuItem({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [Icon(icon, size: 18), const SizedBox(width: 10), Text(label)],
+  );
 }
 
 class _SidebarEntry {

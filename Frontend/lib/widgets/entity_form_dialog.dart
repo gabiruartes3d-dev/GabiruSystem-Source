@@ -321,6 +321,8 @@ class _EntityFormDialogState extends State<EntityFormDialog> {
             ? const [PhoneInputFormatter()]
             : isCep
             ? const [CepInputFormatter()]
+            : _shouldUseUpperCase(field)
+            ? const [UpperCaseTextFormatter()]
             : null,
         decoration: InputDecoration(
           hintText: _placeholderFor(widget.config.entity, field.key),
@@ -373,6 +375,18 @@ class _EntityFormDialogState extends State<EntityFormDialog> {
         },
       ),
     );
+  }
+
+  bool _shouldUseUpperCase(FieldSpec field) {
+    if (field.kind != FieldKind.text && field.kind != FieldKind.multiline) {
+      return false;
+    }
+    final key = field.key.toLowerCase();
+    // Credenciais e endereços técnicos não podem ser modificados pelo app.
+    return !key.contains('email') &&
+        !key.contains('password') &&
+        !key.contains('url') &&
+        !key.contains('token');
   }
 
   Future<void> _pickDate(TextEditingController controller) async {

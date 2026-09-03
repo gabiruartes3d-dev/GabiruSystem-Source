@@ -60,6 +60,13 @@ class QuotePdfBuilder {
     final softGray = PdfColor.fromHex('#FAFAFA');
     final border = PdfColor.fromHex('#D9D9D9');
     final logo = logoBytes == null ? null : pw.MemoryImage(logoBytes);
+    const fixedPaymentTerms = '50% NA ENTRADA E 50% NA ENTREGA DO PEDIDO.';
+    final savedPaymentTerms = quote['payment_terms']?.toString().trim() ?? '';
+    final paymentTerms =
+        savedPaymentTerms.isEmpty ||
+            savedPaymentTerms.toUpperCase().contains('50% NA ENTRADA')
+        ? (savedPaymentTerms.isEmpty ? fixedPaymentTerms : savedPaymentTerms)
+        : '$fixedPaymentTerms\n$savedPaymentTerms';
 
     document.addPage(
       pw.MultiPage(
@@ -373,7 +380,7 @@ class QuotePdfBuilder {
           _selectedPaymentTable(quote, finalTotal, border, dark),
           pw.SizedBox(height: 11),
           _installmentComparisonTable(base, border, dark),
-          if ((quote['payment_terms']?.toString() ?? '').trim().isNotEmpty ||
+          if (paymentTerms.isNotEmpty ||
               (quote['notes']?.toString() ?? '').trim().isNotEmpty) ...[
             pw.SizedBox(height: 14),
             _sectionTitle('CONDIÇÕES E OBSERVAÇÕES', dark),
@@ -387,7 +394,7 @@ class QuotePdfBuilder {
               ),
               child: pw.Text(
                 [
-                  quote['payment_terms']?.toString().trim() ?? '',
+                  paymentTerms,
                   quote['notes']?.toString().trim() ?? '',
                 ].where((value) => value.isNotEmpty).join('\n'),
                 style: pw.TextStyle(fontSize: 8.5, color: gray),

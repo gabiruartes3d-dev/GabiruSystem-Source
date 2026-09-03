@@ -94,7 +94,14 @@ String buildWhatsAppQuoteMessage({
     ..writeln()
     ..writeln('*PAGAMENTO*')
     ..writeln(_paymentDescription(quote, total));
-  _writeIfPresent(buffer, 'Condições', quote['payment_terms']);
+  final savedTerms = quote['payment_terms']?.toString().trim() ?? '';
+  final terms =
+      savedTerms.isEmpty || savedTerms.toUpperCase().contains('50% NA ENTRADA')
+      ? (savedTerms.isEmpty
+            ? '50% NA ENTRADA E 50% NA ENTREGA DO PEDIDO.'
+            : savedTerms)
+      : '50% NA ENTRADA E 50% NA ENTREGA DO PEDIDO.\n$savedTerms';
+  _writeIfPresent(buffer, 'Condições', terms);
   _writeIfPresent(buffer, 'Observações', quote['notes']);
 
   final companyContact = [

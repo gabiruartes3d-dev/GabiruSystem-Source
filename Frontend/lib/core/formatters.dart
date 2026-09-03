@@ -111,6 +111,23 @@ class CepInputFormatter extends TextInputFormatter {
   }
 }
 
+/// Mantém os dados comerciais padronizados, sem alterar números, CEP, telefone
+/// ou credenciais. A seleção é preservada para que digitação e colagem sigam
+/// naturais para a pessoa usuária.
+class UpperCaseTextFormatter extends TextInputFormatter {
+  const UpperCaseTextFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final upper = newValue.text.toUpperCase();
+    if (upper == newValue.text) return newValue;
+    return newValue.copyWith(text: upper);
+  }
+}
+
 String formatDate(Object? value) {
   final parsed = DateTime.tryParse(value?.toString() ?? '');
   if (parsed == null) return '—';

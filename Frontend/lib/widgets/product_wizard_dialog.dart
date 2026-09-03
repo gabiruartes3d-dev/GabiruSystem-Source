@@ -591,6 +591,7 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
         required: true,
         child: TextFormField(
           controller: _c['name'],
+          inputFormatters: const [UpperCaseTextFormatter()],
           decoration: const InputDecoration(
             prefixIcon: Icon(Icons.inventory_2_outlined, size: 18),
             hintText: 'Ex: Peça de Engrenagem',
@@ -605,6 +606,7 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
         label: 'SKU',
         child: TextFormField(
           controller: _c['sku'],
+          inputFormatters: const [UpperCaseTextFormatter()],
           decoration: const InputDecoration(
             hintText: 'Ex: PROD-001 (opcional)',
           ),
@@ -615,6 +617,7 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
         label: 'Descrição',
         child: TextFormField(
           controller: _c['description'],
+          inputFormatters: const [UpperCaseTextFormatter()],
           maxLines: 2,
           decoration: const InputDecoration(
             hintText: 'Descreva o produto (opcional)',
@@ -1002,6 +1005,7 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
           Expanded(
             child: TextField(
               controller: _otherDescription,
+              inputFormatters: const [UpperCaseTextFormatter()],
               decoration: const InputDecoration(
                 hintText: 'Descrição (ex: Parafusos)',
               ),

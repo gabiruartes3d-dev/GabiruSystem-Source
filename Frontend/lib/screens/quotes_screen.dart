@@ -504,7 +504,7 @@ class _QuotesScreenState extends State<QuotesScreen> {
               child: InkWell(
                 onTap: () => _view(item),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
+                  padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -538,9 +538,15 @@ class _QuotesScreenState extends State<QuotesScreen> {
                               ],
                             ),
                           ),
-                          PopupMenuButton<String>(
-                            onSelected: (value) => _action(value, item),
-                            itemBuilder: (_) => _quoteMenu(),
+                          SizedBox(
+                            width: 40,
+                            height: 40,
+                            child: PopupMenuButton<String>(
+                              padding: EdgeInsets.zero,
+                              tooltip: 'Ações do orçamento',
+                              onSelected: (value) => _action(value, item),
+                              itemBuilder: (_) => _quoteMenu(),
+                            ),
                           ),
                         ],
                       ),
@@ -567,56 +573,66 @@ class _QuotesScreenState extends State<QuotesScreen> {
                         ],
                       ),
                       const SizedBox(height: 14),
-                      Divider(
-                        height: 1,
-                        color: theme.colorScheme.outlineVariant,
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Icon(
-                            payment == 'Cartão'
-                                ? Icons.credit_card_outlined
-                                : Icons.payments_outlined,
-                            size: 18,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              payment,
-                              style: TextStyle(
-                                color: theme.colorScheme.onSurfaceVariant,
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              payment == 'Cartão'
+                                  ? Icons.credit_card_outlined
+                                  : Icons.payments_outlined,
+                              size: 18,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                payment,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
-                          ),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(
-                                'TOTAL',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                formatMoney(
-                                  asDouble(
-                                    item['final_total'] ?? item['total'],
+                            const SizedBox(width: 12),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  'TOTAL',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: theme.colorScheme.onSurfaceVariant,
                                   ),
                                 ),
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w800,
-                                  color: theme.colorScheme.primary,
+                                const SizedBox(height: 2),
+                                Text(
+                                  formatMoney(
+                                    asDouble(
+                                      item['final_total'] ?? item['total'],
+                                    ),
+                                  ),
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w800,
+                                    color: theme.colorScheme.primary,
+                                  ),
                                 ),
-                              ),
-                            ],
-                          ),
-                        ],
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -1205,9 +1221,23 @@ class _StatusChip extends StatelessWidget {
       'rejected': 'Rejeitado',
       'converted': 'Convertido em OP',
     };
-    return Chip(
-      label: Text(labels[value] ?? value),
-      visualDensity: VisualDensity.compact,
+    final theme = Theme.of(context);
+    return Container(
+      constraints: const BoxConstraints(minHeight: 32),
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.primaryContainer,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        labels[value] ?? value,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: theme.colorScheme.onPrimaryContainer,
+        ),
+      ),
     );
   }
 }
@@ -1222,7 +1252,9 @@ class _QuoteListInfo extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      constraints: const BoxConstraints(minHeight: 32),
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
         color: theme.colorScheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(7),
@@ -1263,6 +1295,8 @@ class _QuoteWizard extends StatefulWidget {
 
 class _QuoteWizardState extends State<_QuoteWizard> {
   static const _steps = ['Cliente', 'Produtos', 'Valores', 'Resumo'];
+  static const _fixedPaymentTerms =
+      '50% NA ENTRADA E 50% NA ENTREGA DO PEDIDO.';
   int _step = 0;
   String _clientId = '', _vendorName = '', _feeId = '', _payment = 'pix';
   final _quoteDate = TextEditingController(),
@@ -1289,7 +1323,7 @@ class _QuoteWizardState extends State<_QuoteWizard> {
     _deliveryDate.text = item['delivery_date']?.toString() ?? '';
     _validUntil.text = item['valid_until']?.toString() ?? '';
     _notes.text = item['notes']?.toString() ?? '';
-    _paymentTerms.text = item['payment_terms']?.toString() ?? '';
+    _paymentTerms.text = _fixedPaymentTerms;
     _pixDiscount.text = item['pix_discount']?.toString() ?? '0';
     _cashDiscount.text = item['cash_discount']?.toString() ?? '0';
     _installments = asDouble(
@@ -1408,7 +1442,7 @@ class _QuoteWizardState extends State<_QuoteWizard> {
           ? cardInstallmentRate(_installments)
           : 0,
       'card_interest_value': _cardInterest,
-      'payment_terms': _paymentTerms.text.trim(),
+      'payment_terms': _fixedPaymentTerms,
       'marketplace_fee_id': _feeId,
       'marketplace_fee_name': _fee?['name'] ?? '',
       'valid_until': _validUntil.text,
@@ -1773,14 +1807,9 @@ class _QuoteWizardState extends State<_QuoteWizard> {
         ),
       ],
       const SizedBox(height: 14),
-      LabeledField(
-        label: 'Condições de pagamento (opcional)',
-        child: TextField(
-          controller: _paymentTerms,
-          decoration: const InputDecoration(
-            hintText: 'Ex: 50% entrada, 50% na entrega',
-          ),
-        ),
+      const FormSection(
+        title: 'Condição de pagamento',
+        child: Text('50% NA ENTRADA E 50% NA ENTREGA DO PEDIDO.'),
       ),
       const SizedBox(height: 14),
       LabeledField(
@@ -1788,6 +1817,7 @@ class _QuoteWizardState extends State<_QuoteWizard> {
         child: TextField(
           controller: _notes,
           maxLines: 3,
+          inputFormatters: const [UpperCaseTextFormatter()],
           decoration: const InputDecoration(
             hintText: 'Digite observações para o orçamento...',
           ),

@@ -162,16 +162,16 @@ abstract final class AppTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          minimumSize: const Size(40, 40),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          minimumSize: const Size(44, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
           textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size(40, 40),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          minimumSize: const Size(44, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
           side: BorderSide(color: colors.outlineVariant),
           textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -180,6 +180,8 @@ abstract final class AppTheme {
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: colors.onSurface,
+          minimumSize: const Size(44, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),
       ),
@@ -194,7 +196,9 @@ abstract final class AppTheme {
         iconColor: mutedText,
         textColor: mutedText,
         dense: true,
-        minTileHeight: 40,
+        minTileHeight: 44,
+        minLeadingWidth: 24,
+        horizontalTitleGap: 12,
         contentPadding: const EdgeInsets.symmetric(horizontal: 12),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       ),
@@ -242,6 +246,19 @@ abstract final class AppTheme {
           borderRadius: BorderRadius.circular(12),
           side: BorderSide(color: colors.outlineVariant),
         ),
+        actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        contentTextStyle: TextStyle(
+          color: colors.onSurfaceVariant,
+          fontSize: 14,
+          height: 1.4,
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        contentTextStyle: const TextStyle(fontWeight: FontWeight.w500),
+        actionTextColor: colors.primary,
       ),
       dividerTheme: DividerThemeData(
         color: colors.outlineVariant,

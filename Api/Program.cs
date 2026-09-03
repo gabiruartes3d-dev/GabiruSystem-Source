@@ -275,8 +275,14 @@ asaasPayments.MapGet("/status", async (
     SaasPayment? latest = null;
     if (!string.IsNullOrWhiteSpace(user.CompanyId))
     {
-        latest = await db.SaasPayments.Find(x => x.CompanyId == user.CompanyId)
-            .SortByDescending(x => x.CreatedDate)
+        // A assinatura recorrente é a fonte de verdade para o cartão de plano.
+        // Cobranças avulsas criadas depois não podem esconder um cancelamento.
+        latest = await db.SaasPayments.Find(x =>
+                x.CompanyId == user.CompanyId && x.ProviderSubscriptionId != null)
+            .SortByDescending(x => x.UpdatedDate)
+            .FirstOrDefaultAsync(cancellationToken);
+        latest ??= await db.SaasPayments.Find(x => x.CompanyId == user.CompanyId)
+            .SortByDescending(x => x.UpdatedDate)
             .FirstOrDefaultAsync(cancellationToken);
     }
     return Results.Ok(new
@@ -308,11 +314,19 @@ asaasPayments.MapPost("/cancel", async (
         return Results.Ok(new { payment = PublicAsaasPayment(payment), alreadyCancelled = true });
 
     await asaas.CancelSubscriptionAsync(payment.ProviderSubscriptionId!, cancellationToken);
+    var cancelledAt = DateTime.UtcNow;
     payment.Status = "CANCELLED";
     payment.PendingKey = null;
-    payment.CancelledAt = DateTime.UtcNow;
-    payment.UpdatedDate = payment.CancelledAt.Value;
-    await db.SaasPayments.ReplaceOneAsync(x => x.Id == payment.Id, payment, cancellationToken: cancellationToken);
+    payment.CancelledAt = cancelledAt;
+    payment.UpdatedDate = cancelledAt;
+    await db.SaasPayments.UpdateManyAsync(
+        x => x.CompanyId == user.CompanyId && x.ProviderSubscriptionId == payment.ProviderSubscriptionId,
+        Builders<SaasPayment>.Update
+            .Set(x => x.Status, "CANCELLED")
+            .Set(x => x.PendingKey, null)
+            .Set(x => x.CancelledAt, cancelledAt)
+            .Set(x => x.UpdatedDate, cancelledAt),
+        cancellationToken: cancellationToken);
     return Results.Ok(new { payment = PublicAsaasPayment(payment), alreadyCancelled = false });
 }).RequireRateLimiting("payment");
 

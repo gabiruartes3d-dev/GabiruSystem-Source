@@ -785,14 +785,16 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
         ),
         const SizedBox(height: 4),
         const Text(
-          'Anexe o arquivo 3MF do produto. Ele ficará disponível somente para sua loja.',
+          'Anexe o arquivo 3MF que será vinculado ao cadastro deste produto.',
         ),
         const SizedBox(height: 10),
         if (_c['model_3mf_url']!.text.trim().isNotEmpty)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+              border: Border.all(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Row(
@@ -821,7 +823,9 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : const Icon(Icons.upload_file_outlined, size: 18),
-          label: Text(_uploading ? 'Enviando arquivo...' : 'Selecionar arquivo 3MF'),
+          label: Text(
+            _uploading ? 'Enviando arquivo...' : 'Selecionar arquivo 3MF',
+          ),
         ),
       ],
     ),

@@ -7,3 +7,7 @@ class PickedLocalFile {
 }
 
 Future<PickedLocalFile?> pickImageFile() async => null;
+
+Future<PickedLocalFile?> pickApkFile() async => null;
+
+String croppedImageFileName(String originalName) => originalName;

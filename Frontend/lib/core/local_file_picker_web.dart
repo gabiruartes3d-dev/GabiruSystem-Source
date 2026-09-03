@@ -9,7 +9,8 @@ class PickedLocalFile {
 }
 
 Future<PickedLocalFile?> pickImageFile() async {
-  final input = html.FileUploadInputElement()..accept = 'image/*';
+  final input = html.FileUploadInputElement()
+    ..accept = 'image/png,image/jpeg,image/webp,image/gif';
   input.click();
   await input.onChange.first;
   final files = input.files;
@@ -18,6 +19,41 @@ Future<PickedLocalFile?> pickImageFile() async {
   final reader = html.FileReader()..readAsArrayBuffer(file);
   await reader.onLoad.first;
   final result = reader.result;
-  if (result is! Uint8List) return null;
-  return PickedLocalFile(file.name, result);
+  final bytes = _bytesFromReaderResult(result);
+  return bytes == null || bytes.isEmpty
+      ? null
+      : PickedLocalFile(file.name, bytes);
+}
+
+Future<PickedLocalFile?> pickApkFile() =>
+    _pickFile(accept: '.apk,application/vnd.android.package-archive');
+
+Future<PickedLocalFile?> _pickFile({required String accept}) async {
+  final input = html.FileUploadInputElement()..accept = accept;
+  input.click();
+  await input.onChange.first;
+  final files = input.files;
+  if (files == null || files.isEmpty) return null;
+  final file = files.first;
+  final reader = html.FileReader()..readAsArrayBuffer(file);
+  await reader.onLoad.first;
+  final result = reader.result;
+  final bytes = _bytesFromReaderResult(result);
+  return bytes == null || bytes.isEmpty
+      ? null
+      : PickedLocalFile(file.name, bytes);
+}
+
+Uint8List? _bytesFromReaderResult(dynamic result) => switch (result) {
+  Uint8List bytes => bytes,
+  ByteBuffer buffer => Uint8List.view(buffer),
+  _ => null,
+};
+
+String croppedImageFileName(String originalName) {
+  final normalized = originalName.trim().replaceAll('\\', '/');
+  final name = normalized.split('/').last;
+  final dot = name.lastIndexOf('.');
+  if (dot <= 0 || dot == name.length - 1) return '${name}_recortada.png';
+  return '${name.substring(0, dot)}_recortada${name.substring(dot)}';
 }

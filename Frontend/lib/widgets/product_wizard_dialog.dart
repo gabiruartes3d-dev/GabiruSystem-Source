@@ -71,7 +71,6 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
   final _supplyQuantity = TextEditingController();
   final _otherDescription = TextEditingController();
   final _otherValue = TextEditingController();
-  String _otherCostBasis = 'piece';
   late List<Map<String, dynamic>> _materials;
   late List<Map<String, dynamic>> _otherCosts;
   _PricingDriver _pricingDriver = _PricingDriver.margin;
@@ -477,7 +476,10 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
       _otherCosts.add({
         'description': _otherDescription.text.trim(),
         'value': value,
-        'calculation_basis': _otherCostBasis,
+        // O modo (peça ou mesa) já é escolhido na etapa de equipamento.
+        // Em produção por mesa, cada item adicional é aplicado a todas as
+        // peças da mesa e seu total é diluído no custo unitário.
+        'calculation_basis': 'piece',
       });
       _otherDescription.clear();
       _otherValue.clear();
@@ -988,6 +990,13 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
         style: TextStyle(fontWeight: FontWeight.w600),
       ),
       const SizedBox(height: 10),
+      if (_isTableMode)
+        const Padding(
+          padding: EdgeInsets.only(bottom: 10),
+          child: Text(
+            'O valor informado será aplicado a cada peça da mesa e o total será calculado automaticamente.',
+          ),
+        ),
       Row(
         children: [
           Expanded(
@@ -1001,22 +1010,6 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
           const SizedBox(width: 8),
           SizedBox(width: 130, child: MoneyField(controller: _otherValue)),
           const SizedBox(width: 8),
-          DropdownButton<String>(
-            value: _otherCostBasis,
-            items: const [
-              DropdownMenuItem(
-                value: 'piece',
-                child: Text('Por peça (multiplica na mesa)'),
-              ),
-              DropdownMenuItem(
-                value: 'table',
-                child: Text('Por mesa (valor total)'),
-              ),
-            ],
-            onChanged: (value) =>
-                setState(() => _otherCostBasis = value ?? 'piece'),
-          ),
-          const SizedBox(width: 8),
           IconButton.filled(
             onPressed: _addOtherCost,
             icon: const Icon(Icons.add),
@@ -1028,9 +1021,7 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
           dense: true,
           title: Text(entry.$2['description']?.toString() ?? ''),
           subtitle: Text(
-            entry.$2['calculation_basis']?.toString() == 'table'
-                ? 'Valor total da mesa, diluído entre as peças'
-                : _isTableMode
+            _isTableMode
                 ? 'Valor por peça × ${formatNumber(_piecesPerTable)} peças na mesa'
                 : 'Valor por peça',
           ),

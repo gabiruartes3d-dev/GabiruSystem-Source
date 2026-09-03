@@ -174,6 +174,67 @@ class _EntityScreenState extends State<EntityScreen> {
     }
   }
 
+  Future<void> _showDetails(Map<String, dynamic> item) async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          item[widget.config.primaryField]?.toString() ?? widget.config.title,
+        ),
+        content: SizedBox(
+          width: 460,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: widget.config.fields
+                  .where(
+                    (field) => item[field.key]?.toString().isNotEmpty == true,
+                  )
+                  .map(
+                    (field) => ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(field.label),
+                      subtitle: Text(
+                        _displayValue(
+                          widget.config,
+                          field.key,
+                          item[field.key],
+                        ),
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Fechar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _updateShoppingItem(
+    Map<String, dynamic> item,
+    String key,
+    String value,
+  ) async {
+    try {
+      await widget.api.updateEntity(
+        widget.config.entity,
+        item['id'].toString(),
+        {key: value},
+      );
+      if (mounted) showSuccess(context, 'Item atualizado.');
+      await _load();
+    } catch (error) {
+      if (mounted) showError(context, error);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final visible = _visible;
@@ -257,6 +318,7 @@ class _EntityScreenState extends State<EntityScreen> {
                         _EntityTable(
                           items: visible,
                           config: widget.config,
+                          onDetails: _showDetails,
                           onEdit: widget.config.readOnly ? null : _edit,
                           onDelete: widget.config.readOnly ? null : _delete,
                         )
@@ -273,6 +335,12 @@ class _EntityScreenState extends State<EntityScreen> {
                               onDelete: widget.config.readOnly
                                   ? null
                                   : () => _delete(item),
+                              onDetails: () => _showDetails(item),
+                              onShoppingUpdate:
+                                  widget.config.entity == 'ShoppingListItem'
+                                  ? (key, value) =>
+                                        _updateShoppingItem(item, key, value)
+                                  : null,
                             ),
                           ),
                         ),
@@ -360,12 +428,14 @@ class _EntityTable extends StatelessWidget {
   const _EntityTable({
     required this.items,
     required this.config,
+    this.onDetails,
     this.onEdit,
     this.onDelete,
   });
 
   final List<Map<String, dynamic>> items;
   final EntityConfig config;
+  final ValueChanged<Map<String, dynamic>>? onDetails;
   final ValueChanged<Map<String, dynamic>>? onEdit;
   final ValueChanged<Map<String, dynamic>>? onDelete;
 
@@ -415,6 +485,9 @@ class _EntityTable extends StatelessWidget {
                       ? primary!
                       : config.singular;
                   return DataRow(
+                    onSelectChanged: onDetails == null
+                        ? null
+                        : (_) => onDetails!(item),
                     cells: [
                       DataCell(
                         Row(
@@ -528,12 +601,16 @@ class _EntityCard extends StatelessWidget {
     required this.config,
     this.onEdit,
     this.onDelete,
+    this.onDetails,
+    this.onShoppingUpdate,
   });
 
   final Map<String, dynamic> item;
   final EntityConfig config;
   final VoidCallback? onEdit;
   final VoidCallback? onDelete;
+  final VoidCallback? onDetails;
+  final Future<void> Function(String key, String value)? onShoppingUpdate;
 
   @override
   Widget build(BuildContext context) {
@@ -542,90 +619,148 @@ class _EntityCard extends StatelessWidget {
         ? primary!
         : config.singular;
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  radius: 18,
-                  backgroundColor: Theme.of(
-                    context,
-                  ).colorScheme.primaryContainer,
-                  child: Text(
-                    primaryText.substring(0, 1).toUpperCase(),
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onDetails,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  CircleAvatar(
+                    radius: 18,
+                    backgroundColor: Theme.of(
+                      context,
+                    ).colorScheme.primaryContainer,
+                    child: Text(
+                      primaryText.substring(0, 1).toUpperCase(),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 11),
-                Expanded(
-                  child: Text(
-                    primaryText,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 15,
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Text(
+                      primaryText,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 15,
+                      ),
                     ),
                   ),
-                ),
-                if (onEdit != null || onDelete != null)
-                  PopupMenuButton<String>(
-                    onSelected: (value) =>
-                        value == 'edit' ? onEdit?.call() : onDelete?.call(),
-                    itemBuilder: (_) => [
-                      if (onEdit != null) const EditRecordMenuItem(),
-                      if (onDelete != null) const DeleteRecordMenuItem(),
-                    ],
-                  ),
-              ],
-            ),
-            const Divider(height: 24),
-            if (config.entity == 'CustomerOrder') ...[
-              _CustomerOrderDeadlineIndicator(item: item),
-              const SizedBox(height: 8),
-            ],
-            ...config.displayFields
-                .take(5)
-                .map(
-                  (key) => Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            _fieldLabel(config, key),
-                            style: TextStyle(
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSurfaceVariant,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Flexible(
-                          child: Text(
-                            _displayValue(config, key, item[key]),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.right,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w500,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
+                  if (onEdit != null || onDelete != null)
+                    PopupMenuButton<String>(
+                      onSelected: (value) =>
+                          value == 'edit' ? onEdit?.call() : onDelete?.call(),
+                      itemBuilder: (_) => [
+                        if (onEdit != null) const EditRecordMenuItem(),
+                        if (onDelete != null) const DeleteRecordMenuItem(),
                       ],
                     ),
+                ],
+              ),
+              const Divider(height: 24),
+              if (config.entity == 'CustomerOrder') ...[
+                _CustomerOrderDeadlineIndicator(item: item),
+                const SizedBox(height: 8),
+              ],
+              ...config.displayFields
+                  .take(5)
+                  .map(
+                    (key) => Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _fieldLabel(config, key),
+                              style: TextStyle(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Flexible(
+                            child: Text(
+                              _displayValue(config, key, item[key]),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.right,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w500,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
+              if (config.entity == 'ShoppingListItem' &&
+                  onShoppingUpdate != null) ...[
+                const Divider(height: 26),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final status in const {
+                      'pending': 'Pendente',
+                      'purchased': 'Comprado',
+                      'cancelled': 'Cancelado',
+                    }.entries)
+                      ActionChip(
+                        avatar: Icon(
+                          status.key == 'purchased'
+                              ? Icons.check_circle_outline
+                              : status.key == 'cancelled'
+                              ? Icons.cancel_outlined
+                              : Icons.schedule_outlined,
+                          size: 17,
+                        ),
+                        label: Text(status.value),
+                        onPressed: () =>
+                            onShoppingUpdate!('status', status.key),
+                      ),
+                    PopupMenuButton<String>(
+                      onSelected: (value) =>
+                          onShoppingUpdate!('priority', value),
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(
+                          value: 'low',
+                          child: Text('Prioridade baixa'),
+                        ),
+                        PopupMenuItem(
+                          value: 'normal',
+                          child: Text('Prioridade normal'),
+                        ),
+                        PopupMenuItem(
+                          value: 'high',
+                          child: Text('Prioridade alta'),
+                        ),
+                        PopupMenuItem(
+                          value: 'urgent',
+                          child: Text('Prioridade urgente'),
+                        ),
+                      ],
+                      child: const Chip(
+                        avatar: Icon(Icons.flag_outlined, size: 17),
+                        label: Text('Prioridade'),
+                      ),
+                    ),
+                  ],
                 ),
-          ],
+              ],
+            ],
+          ),
         ),
       ),
     );

@@ -71,6 +71,7 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
   final _supplyQuantity = TextEditingController();
   final _otherDescription = TextEditingController();
   final _otherValue = TextEditingController();
+  String _otherCostBasis = 'piece';
   late List<Map<String, dynamic>> _materials;
   late List<Map<String, dynamic>> _otherCosts;
   _PricingDriver _pricingDriver = _PricingDriver.margin;
@@ -193,8 +194,11 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
   double get _tableMaterialCost =>
       _materials.fold(0, (sum, item) => sum + asDouble(item['total_cost']));
   double get _materialCost => _perPiece(_tableMaterialCost);
-  double get _tableOtherCost =>
-      _otherCosts.fold(0, (sum, item) => sum + asDouble(item['value']));
+  double get _tableOtherCost => _otherCosts.fold(0, (sum, item) {
+    final value = asDouble(item['value']);
+    final perPiece = item['calculation_basis']?.toString() != 'table';
+    return sum + (perPiece && _isTableMode ? value * _piecesPerTable : value);
+  });
   double get _otherCost => _perPiece(_tableOtherCost);
   double get _tableEnergyCost => _equipment == null
       ? 0
@@ -281,7 +285,15 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
       .map(
         (item) => {
           ...item,
-          'value': round2(_perPiece(asDouble(item['value']))),
+          'value': round2(
+            _perPiece(
+              asDouble(item['value']) *
+                  (item['calculation_basis']?.toString() != 'table' &&
+                          _isTableMode
+                      ? _piecesPerTable
+                      : 1),
+            ),
+          ),
         },
       )
       .toList();
@@ -465,6 +477,7 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
       _otherCosts.add({
         'description': _otherDescription.text.trim(),
         'value': value,
+        'calculation_basis': _otherCostBasis,
       });
       _otherDescription.clear();
       _otherValue.clear();
@@ -988,6 +1001,22 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
           const SizedBox(width: 8),
           SizedBox(width: 130, child: MoneyField(controller: _otherValue)),
           const SizedBox(width: 8),
+          DropdownButton<String>(
+            value: _otherCostBasis,
+            items: const [
+              DropdownMenuItem(
+                value: 'piece',
+                child: Text('Por peça (multiplica na mesa)'),
+              ),
+              DropdownMenuItem(
+                value: 'table',
+                child: Text('Por mesa (valor total)'),
+              ),
+            ],
+            onChanged: (value) =>
+                setState(() => _otherCostBasis = value ?? 'piece'),
+          ),
+          const SizedBox(width: 8),
           IconButton.filled(
             onPressed: _addOtherCost,
             icon: const Icon(Icons.add),
@@ -998,6 +1027,13 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
         (entry) => ListTile(
           dense: true,
           title: Text(entry.$2['description']?.toString() ?? ''),
+          subtitle: Text(
+            entry.$2['calculation_basis']?.toString() == 'table'
+                ? 'Valor total da mesa, diluído entre as peças'
+                : _isTableMode
+                ? 'Valor por peça × ${formatNumber(_piecesPerTable)} peças na mesa'
+                : 'Valor por peça',
+          ),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [

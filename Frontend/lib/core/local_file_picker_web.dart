@@ -28,6 +28,10 @@ Future<PickedLocalFile?> pickImageFile() async {
 Future<PickedLocalFile?> pickApkFile() =>
     _pickFile(accept: '.apk,application/vnd.android.package-archive');
 
+Future<PickedLocalFile?> pick3mfFile() => _pickFile(
+  accept: '.3mf,model/3mf,application/vnd.ms-package.3dmanufacturing-3dmodel+xml',
+);
+
 Future<PickedLocalFile?> _pickFile({required String accept}) async {
   final input = html.FileUploadInputElement()..accept = accept;
   input.click();

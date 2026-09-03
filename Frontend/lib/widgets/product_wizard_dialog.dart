@@ -75,7 +75,7 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
   late List<Map<String, dynamic>> _otherCosts;
   _PricingDriver _pricingDriver = _PricingDriver.margin;
   bool _syncingPricing = false;
-  final Set<String> _temporaryImageUrls = {};
+  final Set<String> _temporaryUploadUrls = {};
   bool _saved = false;
 
   @override
@@ -97,6 +97,7 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
       'description',
       'stock_quantity',
       'image_url',
+      'model_3mf_url',
       'print_time_hours',
       'print_time_mins',
       'prep_time_min',
@@ -378,6 +379,7 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
       'description': _c['description']!.text.trim(),
       'category': _category,
       'image_url': _c['image_url']!.text.trim(),
+      'model_3mf_url': _c['model_3mf_url']!.text.trim(),
       'equipment_id': _equipmentId,
       'print_time_hours': double.parse((unitMinutes / 60).toStringAsFixed(4)),
       'print_time_minutes': round2(unitMinutes),
@@ -504,8 +506,8 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
       if (!mounted) return;
       final previousTemporaryUrl = _c['image_url']!.text.trim();
       _c['image_url']!.text = url;
-      _temporaryImageUrls.add(url);
-      if (_temporaryImageUrls.remove(previousTemporaryUrl)) {
+      _temporaryUploadUrls.add(url);
+      if (_temporaryUploadUrls.remove(previousTemporaryUrl)) {
         await widget.api.deleteUploadedFile(previousTemporaryUrl);
       }
       if (!mounted) return;
@@ -525,9 +527,56 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
     }
   }
 
+  Future<void> _pick3mf() async {
+    try {
+      final file = await pick3mfFile();
+      if (file == null || !mounted) return;
+      if (!file.name.toLowerCase().endsWith('.3mf')) {
+        throw StateError('Selecione um arquivo com extensão .3mf.');
+      }
+
+      setState(() => _uploading = true);
+      final url = await widget.api.upload(file.name, file.bytes);
+      if (url.isEmpty) {
+        throw StateError('A API não retornou o endereço do arquivo 3MF.');
+      }
+      if (!mounted) return;
+      final previousTemporaryUrl = _c['model_3mf_url']!.text.trim();
+      _c['model_3mf_url']!.text = url;
+      _temporaryUploadUrls.add(url);
+      if (_temporaryUploadUrls.remove(previousTemporaryUrl)) {
+        await widget.api.deleteUploadedFile(previousTemporaryUrl);
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Arquivo 3MF enviado com sucesso.')),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erro ao enviar o arquivo 3MF: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  Future<void> _clearUpload(String field) async {
+    final url = _c[field]!.text.trim();
+    setState(() => _c[field]!.clear());
+    if (_temporaryUploadUrls.remove(url)) {
+      try {
+        await widget.api.deleteUploadedFile(url);
+      } catch (_) {
+        // O backend também limpa o arquivo quando o produto salvo é atualizado.
+      }
+    }
+  }
+
   Future<void> _cancel() async {
     if (!_saved) {
-      for (final url in _temporaryImageUrls) {
+      for (final url in _temporaryUploadUrls) {
         try {
           await widget.api.deleteUploadedFile(url);
         } catch (_) {
@@ -648,7 +697,7 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
   );
 
   Widget _uploads() => FormSection(
-    title: 'Imagem Principal',
+    title: 'Arquivos do produto',
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -726,9 +775,54 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
         ),
         if (_c['image_url']!.text.isNotEmpty)
           TextButton(
-            onPressed: () => _c['image_url']!.clear(),
+            onPressed: _uploading ? null : () => _clearUpload('image_url'),
             child: const Text('Remover imagem'),
           ),
+        const Divider(height: 32),
+        const Text(
+          'Modelo para impressão (3MF)',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Anexe o arquivo 3MF do produto. Ele ficará disponível somente para sua loja.',
+        ),
+        const SizedBox(height: 10),
+        if (_c['model_3mf_url']!.text.trim().isNotEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.view_in_ar_outlined, size: 20),
+                const SizedBox(width: 10),
+                const Expanded(child: Text('Arquivo 3MF anexado')),
+                IconButton(
+                  tooltip: 'Remover arquivo 3MF',
+                  onPressed: _uploading
+                      ? null
+                      : () => _clearUpload('model_3mf_url'),
+                  icon: const Icon(Icons.delete_outline),
+                ),
+              ],
+            ),
+          ),
+        if (_c['model_3mf_url']!.text.trim().isNotEmpty)
+          const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: _uploading ? null : _pick3mf,
+          icon: _uploading
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.upload_file_outlined, size: 18),
+          label: Text(_uploading ? 'Enviando arquivo...' : 'Selecionar arquivo 3MF'),
+        ),
       ],
     ),
   );

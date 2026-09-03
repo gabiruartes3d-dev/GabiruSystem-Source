@@ -25,6 +25,21 @@ Future<PickedLocalFile?> pickApkFile() async {
   return bytes.isEmpty ? null : PickedLocalFile(file.name, bytes);
 }
 
+Future<PickedLocalFile?> pick3mfFile() async {
+  final file = await selector.openFile(
+    acceptedTypeGroups: const [
+      selector.XTypeGroup(
+        label: 'Modelo 3MF',
+        extensions: ['3mf'],
+        mimeTypes: ['model/3mf'],
+      ),
+    ],
+  );
+  if (file == null) return null;
+  final bytes = await file.readAsBytes();
+  return bytes.isEmpty ? null : PickedLocalFile(file.name, bytes);
+}
+
 Future<PickedLocalFile?> pickImageFile() async {
   final image = await ImagePicker().pickImage(
     source: ImageSource.gallery,

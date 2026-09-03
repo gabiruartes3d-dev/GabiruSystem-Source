@@ -208,10 +208,13 @@ app.Use(async (context, next) =>
 app.UseHttpsRedirection();
 app.UseCors("frontend");
 app.UseRateLimiter();
+var uploadContentTypeProvider = new FileExtensionContentTypeProvider();
+uploadContentTypeProvider.Mappings[".3mf"] = "model/3mf";
 app.UseStaticFiles(new StaticFileOptions
 {
     FileProvider = new PhysicalFileProvider(uploadsDirectory),
     RequestPath = "/uploads",
+    ContentTypeProvider = uploadContentTypeProvider,
     OnPrepareResponse = context =>
     {
         context.Context.Response.Headers.TryAdd("X-Content-Type-Options", "nosniff");
@@ -1450,23 +1453,22 @@ entities.MapPatch("/{entity}/{id}", async (
     var result = await entityService.UpdateAsync(canonical, id, body, user, cancellationToken);
     if (result is not null && previousProduct is not null)
     {
-        var previousImageUrl = previousProduct["image_url"]?.ToString();
-        var currentImageUrl = result["image_url"]?.ToString();
-        if (!string.IsNullOrWhiteSpace(previousImageUrl) &&
-            !string.Equals(previousImageUrl, currentImageUrl, StringComparison.Ordinal))
+        foreach (var uploadField in new[] { "image_url", "model_3mf_url" })
         {
-            var imageIsShared = await entityService.FieldValueExistsAsync(
-                "Product",
-                "image_url",
-                previousImageUrl,
-                user,
-                cancellationToken);
-            if (!imageIsShared)
+            var previousUploadUrl = previousProduct[uploadField]?.ToString();
+            var currentUploadUrl = result[uploadField]?.ToString();
+            if (string.IsNullOrWhiteSpace(previousUploadUrl) ||
+                string.Equals(previousUploadUrl, currentUploadUrl, StringComparison.Ordinal))
+                continue;
+
+            var fileIsShared = await entityService.FieldValueExistsAsync(
+                "Product", uploadField, previousUploadUrl, user, cancellationToken);
+            if (!fileIsShared)
             {
                 try
                 {
                     LocalUploadStorage.TryDeleteForCompany(
-                        previousImageUrl,
+                        previousUploadUrl,
                         context.Request.Host.Host,
                         uploadsDirectory,
                         user.CompanyId ?? string.Empty);
@@ -1475,7 +1477,8 @@ entities.MapPatch("/{entity}/{id}", async (
                 {
                     app.Logger.LogWarning(
                         exception,
-                        "A imagem anterior do produto {ProductId} não pôde ser removida.",
+                        "O arquivo anterior ({UploadField}) do produto {ProductId} não pôde ser removido.",
+                        uploadField,
                         id);
                 }
             }
@@ -1501,37 +1504,36 @@ entities.MapDelete("/{entity}/{id}", async (
     var deleted = await entityService.DeleteAsync(canonical, id, user, cancellationToken);
     if (!deleted) return Error(StatusCodes.Status404NotFound, "Registro não encontrado.");
 
-    var imageDeleted = false;
-    var imageUrl = product?["image_url"]?.ToString();
-    if (!string.IsNullOrWhiteSpace(imageUrl))
+    var deletedUploadCount = 0;
+    foreach (var uploadField in new[] { "image_url", "model_3mf_url" })
     {
-        var imageIsShared = await entityService.FieldValueExistsAsync(
-            "Product",
-            "image_url",
-            imageUrl,
-            user,
-            cancellationToken);
-        if (!imageIsShared)
+        var uploadUrl = product?[uploadField]?.ToString();
+        if (string.IsNullOrWhiteSpace(uploadUrl)) continue;
+        var fileIsShared = await entityService.FieldValueExistsAsync(
+            "Product", uploadField, uploadUrl, user, cancellationToken);
+        if (!fileIsShared)
         {
             try
             {
-                imageDeleted = LocalUploadStorage.TryDeleteForCompany(
-                    imageUrl,
+                if (LocalUploadStorage.TryDeleteForCompany(
+                    uploadUrl,
                     context.Request.Host.Host,
                     uploadsDirectory,
-                    user.CompanyId ?? string.Empty);
+                    user.CompanyId ?? string.Empty))
+                    deletedUploadCount++;
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 app.Logger.LogWarning(
                     exception,
-                    "O produto {ProductId} foi excluído, mas sua imagem local não pôde ser removida.",
+                    "O produto {ProductId} foi excluído, mas seu arquivo {UploadField} não pôde ser removido.",
+                    uploadField,
                     id);
             }
         }
     }
 
-    return Results.Ok(new { success = true, imageDeleted });
+    return Results.Ok(new { success = true, deletedUploadCount });
 });
 
 app.MapPost("/api/files", async (
@@ -1548,9 +1550,11 @@ app.MapPost("/api/files", async (
     var form = await context.Request.ReadFormAsync(cancellationToken);
     var file = form.Files.GetFile("file");
     if (file is null || file.Length == 0) return Error(StatusCodes.Status400BadRequest, "Arquivo ausente.");
-    if (file.Length > 25 * 1024 * 1024) return Error(StatusCodes.Status413PayloadTooLarge, "O arquivo excede o limite de 25 MB.");
-    if (!IsSupportedImageExtension(file.FileName))
-        return Error(StatusCodes.Status415UnsupportedMediaType, "Envie uma imagem JPG, PNG, WEBP ou GIF.");
+    if (file.Length > 100 * 1024 * 1024) return Error(StatusCodes.Status413PayloadTooLarge, "O arquivo excede o limite de 100 MB.");
+    var isImage = IsSupportedImageExtension(file.FileName);
+    var is3mf = IsSupported3mfExtension(file.FileName);
+    if (!isImage && !is3mf)
+        return Error(StatusCodes.Status415UnsupportedMediaType, "Envie uma imagem JPG, PNG, WEBP ou GIF, ou um modelo 3MF.");
 
     var stored = await SaveUploadedFileAsync(
         file.FileName,
@@ -1558,7 +1562,8 @@ app.MapPost("/api/files", async (
         uploadsDirectory,
         cancellationToken,
         LocalUploadStorage.CompanySubdirectory(user.CompanyId),
-        requireImage: true);
+        requireImage: isImage,
+        require3mf: is3mf);
     var url = AbsoluteUploadUrl(context, stored.RelativePath);
     return Results.Json(new JsonObject { ["file_url"] = url });
 }).RequireRateLimiting("upload");
@@ -1586,13 +1591,11 @@ app.MapPost("/api/files/delete", async (
     if (!LocalUploadStorage.BelongsToCompany(filePath, user.CompanyId, uploadsDirectory))
         return Error(StatusCodes.Status403Forbidden, "O arquivo não pertence à sua loja.");
 
-    var imageIsShared = await entityService.FieldValueExistsAsync(
-        "Product",
-        "image_url",
-        fileUrl,
-        user,
-        cancellationToken);
-    if (imageIsShared)
+    var fileIsShared = await entityService.FieldValueExistsAsync(
+            "Product", "image_url", fileUrl, user, cancellationToken) ||
+        await entityService.FieldValueExistsAsync(
+            "Product", "model_3mf_url", fileUrl, user, cancellationToken);
+    if (fileIsShared)
         return Results.Ok(new { success = true, deleted = false, inUse = true });
 
     try
@@ -1844,13 +1847,16 @@ static async Task<(string StoredName, string RelativePath)> SaveUploadedFileAsyn
     string uploadsDirectory,
     CancellationToken cancellationToken,
     string? subdirectory = null,
-    bool requireImage = false)
+    bool requireImage = false,
+    bool require3mf = false)
 {
     var safeName = SafeFileName(fileName);
     var leadingBytes = new byte[12];
     var bytesRead = await source.ReadAsync(leadingBytes.AsMemory(), cancellationToken);
     if (requireImage && !IsSupportedImage(safeName, leadingBytes.AsSpan(0, bytesRead)))
         throw new InvalidOperationException("Envie uma imagem JPG, PNG, WEBP ou GIF válida.");
+    if (require3mf && !IsValid3mf(safeName, leadingBytes.AsSpan(0, bytesRead)))
+        throw new InvalidOperationException("Envie um arquivo 3MF válido.");
     var storedName = $"{Guid.NewGuid():N}_{safeName}";
     var targetDirectory = string.IsNullOrWhiteSpace(subdirectory)
         ? uploadsDirectory
@@ -1866,6 +1872,14 @@ static async Task<(string StoredName, string RelativePath)> SaveUploadedFileAsyn
 
 static bool IsSupportedImageExtension(string fileName) =>
     Path.GetExtension(fileName).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".webp" or ".gif";
+
+static bool IsSupported3mfExtension(string fileName) =>
+    Path.GetExtension(fileName).Equals(".3mf", StringComparison.OrdinalIgnoreCase);
+
+static bool IsValid3mf(string fileName, ReadOnlySpan<byte> content) =>
+    IsSupported3mfExtension(fileName) && content.Length >= 4 &&
+    content[..2].SequenceEqual("PK"u8) &&
+    (content[2] is 0x03 or 0x05 or 0x07) && content[3] is 0x04 or 0x06 or 0x08;
 
 static bool IsSupportedImage(string fileName, ReadOnlySpan<byte> content)
 {

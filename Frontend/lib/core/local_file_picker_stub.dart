@@ -10,4 +10,6 @@ Future<PickedLocalFile?> pickImageFile() async => null;
 
 Future<PickedLocalFile?> pickApkFile() async => null;
 
+Future<PickedLocalFile?> pick3mfFile() async => null;
+
 String croppedImageFileName(String originalName) => originalName;

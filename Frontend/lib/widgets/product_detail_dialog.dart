@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/calculations.dart';
 import '../core/formatters.dart';
@@ -88,6 +89,28 @@ class _ProductDetailDialogState extends State<ProductDetailDialog> {
         : asDouble(widget.product['print_time_minutes']) / 60;
   }
 
+  Future<void> _openModelFile(String value) async {
+    final uri = Uri.tryParse(value);
+    if (uri == null || !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Não foi possível baixar o arquivo 3MF.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _open3dViewer(String value) async {
+    final viewerUrl = Uri.parse(
+      'https://3dviewer.net/embed.html#model=${Uri.encodeComponent(value)}',
+    );
+    if (!await launchUrl(viewerUrl, mode: LaunchMode.externalApplication) && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Não foi possível abrir o visualizador 3D.')),
+      );
+    }
+  }
+
   double _storedOr(String key, double Function() calculate) {
     final stored = asDouble(widget.product[key]);
     return stored > 0 ? stored : calculate();
@@ -159,6 +182,7 @@ class _ProductDetailDialogState extends State<ProductDetailDialog> {
   Widget build(BuildContext context) {
     final product = widget.product;
     final image = product['image_url']?.toString() ?? '';
+    final model3mfUrl = product['model_3mf_url']?.toString().trim() ?? '';
     final materials = _list(product['materials']);
     final additionalCosts = _list(product['other_costs_list']);
     final salePrice = asDouble(product['suggested_price']);
@@ -229,7 +253,7 @@ class _ProductDetailDialogState extends State<ProductDetailDialog> {
                 _Row(
                   label: 'Tempo de impressão',
                   value:
-                      '${formatNumber(_printHours * 60)} min${_isTableMode ? ' por peça' : ''}',
+                      '${_formatDuration(_printHours * 60)}${_isTableMode ? ' por peça' : ''}',
                 ),
                 if (_isTableMode) ...[
                   _Row(label: 'Modo de produção', value: 'Por mesa'),
@@ -243,7 +267,7 @@ class _ProductDetailDialogState extends State<ProductDetailDialog> {
                   ),
                   _Row(
                     label: 'Tempo por mesa',
-                    value: '${formatNumber(_tableTimeMinutes)} min',
+                    value: _formatDuration(_tableTimeMinutes),
                   ),
                 ],
                 _Row(label: 'Equipamento', value: _text(_equipment?['name'])),
@@ -255,6 +279,35 @@ class _ProductDetailDialogState extends State<ProductDetailDialog> {
               ],
             ),
           ),
+          if (model3mfUrl.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            _Section(
+              title: 'Modelo 3D',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('Arquivo 3MF anexado a este produto.'),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () => _openModelFile(model3mfUrl),
+                        icon: const Icon(Icons.download_outlined, size: 18),
+                        label: const Text('Baixar 3MF'),
+                      ),
+                      FilledButton.icon(
+                        onPressed: () => _open3dViewer(model3mfUrl),
+                        icon: const Icon(Icons.view_in_ar_outlined, size: 18),
+                        label: const Text('Visualizar em 3D'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           _Section(
             title: 'Custos e resultado',
@@ -383,6 +436,15 @@ class _ProductDetailDialogState extends State<ProductDetailDialog> {
 String _text(Object? value, [String fallback = '—']) {
   final text = value?.toString().trim() ?? '';
   return text.isEmpty ? fallback : text;
+}
+
+String _formatDuration(double totalMinutes) {
+  final minutes = totalMinutes.round().clamp(0, 100000000) as int;
+  final hours = minutes ~/ 60;
+  final remainingMinutes = minutes % 60;
+  if (hours == 0) return '$remainingMinutes min';
+  if (remainingMinutes == 0) return '${hours}h';
+  return '${hours}h ${remainingMinutes}min';
 }
 
 class _ImagePlaceholder extends StatelessWidget {

@@ -102,7 +102,7 @@ class _ProductDetailDialogState extends State<ProductDetailDialog> {
 
   Future<void> _open3dViewer(String value) async {
     final viewerUrl = Uri.parse(
-      'https://3dviewer.net/embed.html#model=${Uri.encodeComponent(value)}',
+      'https://3dviewer.net/embed.html#model=$value',
     );
     if (!await launchUrl(viewerUrl, mode: LaunchMode.externalApplication) && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(

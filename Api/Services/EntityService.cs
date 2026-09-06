@@ -236,11 +236,13 @@ public sealed class EntityService(MongoDbContext db, PlanPolicyService planPolic
         if (record is null || !CanWrite(record, user)) return false;
         if (entityName is "Company" or "SubscriptionPlan" or "AppVersion") EnsureSaasOwner(user);
 
+        // Uma exclusão solicitada pelo usuário não fica como dado oculto: o
+        // registro é removido definitivamente. A trilha de auditoria abaixo
+        // preserva o evento sem manter o conteúdo operacional no banco.
         var snapshot = ParseData(record);
-        record.DeletedAt = DateTime.UtcNow;
-        record.UpdatedDate = record.DeletedAt.Value;
-        record.Version++;
-        await db.EntityRecords.ReplaceOneAsync(x => x.Id == record.Id, record, cancellationToken: cancellationToken);
+        await db.EntityRecords.DeleteOneAsync(
+            x => x.Id == record.Id,
+            cancellationToken: cancellationToken);
         await WriteAuditAsync(record, "delete", user, snapshot, cancellationToken);
         return true;
     }

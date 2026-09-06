@@ -722,7 +722,7 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
                       Icon(Icons.add_photo_alternate_outlined, size: 34),
                       SizedBox(height: 8),
                       Text(
-                        'Selecionar e recortar',
+                        'Selecionar imagem',
                         style: TextStyle(fontSize: 12),
                       ),
                     ],
@@ -770,8 +770,15 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
                 )
               : const Icon(Icons.image_outlined, size: 18),
           label: Text(
-            _uploading ? 'Enviando imagem...' : 'Selecionar e recortar imagem',
+            _uploading
+                ? 'Enviando imagem...'
+                : 'Selecionar imagem (JPG, PNG, WEBP ou GIF)',
           ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Imagens WEBP são aceitas. Após o recorte, elas são salvas em PNG para garantir compatibilidade.',
+          style: Theme.of(context).textTheme.bodySmall,
         ),
         if (_c['image_url']!.text.isNotEmpty)
           TextButton(

@@ -57,6 +57,9 @@ String croppedImageFileName(String originalName) {
   final normalized = originalName.trim().replaceAll('\\', '/');
   final name = normalized.split('/').last;
   final dot = name.lastIndexOf('.');
-  if (dot <= 0 || dot == name.length - 1) return '${name}_recortada.png';
-  return '${name.substring(0, dot)}_recortada${name.substring(dot)}';
+  // O recortador exporta pixels em PNG. Mesmo que a imagem original seja
+  // WEBP, o nome precisa refletir o conteúdo para passar na validação segura
+  // do servidor e abrir corretamente em todos os clientes.
+  final baseName = dot <= 0 ? name : name.substring(0, dot);
+  return '${baseName}_recortada.png';
 }

@@ -99,6 +99,37 @@ class _FinancialScreenState extends State<FinancialScreen> {
     return result;
   }
 
+  List<_MonthlyFinancialSummary> get _monthlySummary {
+    final today = DateTime.now();
+    final buckets = <String, _MonthlyFinancialSummary>{
+      for (var offset = 5; offset >= 0; offset--)
+        _monthKey(DateTime(today.year, today.month - offset)): _MonthlyFinancialSummary(
+          month: DateTime(today.year, today.month - offset),
+        ),
+    };
+    for (final item in _items) {
+      if (item['status'] == 'cancelled') continue;
+      final date = DateTime.tryParse(
+        (item['status'] == 'paid'
+                ? item['paid_date'] ?? item['due_date']
+                : item['due_date'] ?? item['created_date'])
+            ?.toString() ??
+            '',
+      );
+      if (date == null) continue;
+      final summary = buckets[_monthKey(date)];
+      if (summary == null) continue;
+      final value = asDouble(item['value']);
+      if (item['type'] == 'receivable') {
+        summary.income += value;
+      } else if (item['type'] == 'payable') {
+        summary.expenses += value;
+        if (item['status'] != 'paid') summary.debt += value;
+      }
+    }
+    return buckets.values.toList();
+  }
+
   Future<void> _open([Map<String, dynamic>? item]) async {
     final values = await showDialog<Map<String, dynamic>>(
       context: context,
@@ -282,6 +313,8 @@ class _FinancialScreenState extends State<FinancialScreen> {
                         );
                       },
                     ),
+                    const SizedBox(height: 18),
+                    _MonthlyFinancialOverview(items: _monthlySummary),
                     const SizedBox(height: 18),
                     Wrap(
                       spacing: 4,
@@ -473,6 +506,162 @@ class _FinancialScreenState extends State<FinancialScreen> {
           .toList(),
       onChanged: (v) => onChanged(v ?? ''),
     ),
+  );
+}
+
+String _monthKey(DateTime value) => '${value.year}-${value.month.toString().padLeft(2, '0')}';
+
+class _MonthlyFinancialSummary {
+  _MonthlyFinancialSummary({required this.month});
+
+  final DateTime month;
+  double income = 0;
+  double expenses = 0;
+  double debt = 0;
+}
+
+class _MonthlyFinancialOverview extends StatelessWidget {
+  const _MonthlyFinancialOverview({required this.items});
+
+  final List<_MonthlyFinancialSummary> items;
+
+  static const _monthNames = [
+    'JAN',
+    'FEV',
+    'MAR',
+    'ABR',
+    'MAI',
+    'JUN',
+    'JUL',
+    'AGO',
+    'SET',
+    'OUT',
+    'NOV',
+    'DEZ',
+  ];
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.calendar_month_outlined, size: 20),
+              SizedBox(width: 8),
+              Text(
+                'Entradas e dívidas por mês',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Planejamento dos últimos 6 meses. Dívidas consideram contas a pagar ainda não quitadas.',
+            style: TextStyle(
+              fontSize: 12,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 14),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth >= 720
+                  ? (constraints.maxWidth - 24) / 3
+                  : constraints.maxWidth >= 460
+                  ? (constraints.maxWidth - 12) / 2
+                  : constraints.maxWidth;
+              return Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: items
+                    .map(
+                      (item) => SizedBox(
+                        width: width,
+                        child: _MonthlyFinancialCard(item: item),
+                      ),
+                    )
+                    .toList(),
+              );
+            },
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _MonthlyFinancialCard extends StatelessWidget {
+  const _MonthlyFinancialCard({required this.item});
+
+  final _MonthlyFinancialSummary item;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${_MonthlyFinancialOverview._monthNames[item.month.month - 1]} ${item.month.year}',
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 10),
+        _MonthlyValue(
+          label: 'Entradas',
+          value: item.income,
+          color: Colors.green,
+          icon: Icons.south_west,
+        ),
+        const SizedBox(height: 7),
+        _MonthlyValue(
+          label: 'Dívidas',
+          value: item.debt,
+          color: Colors.red,
+          icon: Icons.account_balance_wallet_outlined,
+        ),
+        const Divider(height: 18),
+        _MonthlyValue(
+          label: 'Saldo previsto',
+          value: item.income - item.expenses,
+          color: item.income - item.expenses >= 0 ? Colors.blue : Colors.orange,
+          icon: Icons.account_balance_outlined,
+        ),
+      ],
+    ),
+  );
+}
+
+class _MonthlyValue extends StatelessWidget {
+  const _MonthlyValue({
+    required this.label,
+    required this.value,
+    required this.color,
+    required this.icon,
+  });
+
+  final String label;
+  final double value;
+  final Color color;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Icon(icon, size: 16, color: color),
+      const SizedBox(width: 7),
+      Expanded(child: Text(label, style: const TextStyle(fontSize: 12))),
+      Text(
+        formatMoney(value),
+        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: color),
+      ),
+    ],
   );
 }
 

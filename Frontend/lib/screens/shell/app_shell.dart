@@ -221,7 +221,7 @@ class _AppShellState extends State<AppShell> {
         () => EntityScreen(api: api, config: EntityCatalog.clients),
       ),
       _NavItem(
-        'Cadastros',
+        'Produção',
         'Produtos',
         EntityCatalog.products.icon,
         () => ProductsScreen(
@@ -230,7 +230,7 @@ class _AppShellState extends State<AppShell> {
         ),
       ),
       _NavItem(
-        'Cadastros',
+        'Produção',
         'Kits',
         EntityCatalog.kits.icon,
         () => KitsScreen(api: api),
@@ -250,25 +250,25 @@ class _AppShellState extends State<AppShell> {
       ),
       _NavItem(
         'Cadastros',
-        'Insumos',
+        'Insumos e Estoque',
         EntityCatalog.supplies.icon,
         () => SuppliesScreen(api: api),
       ),
       _NavItem(
-        'Operação',
+        'Produção',
         'Ordens de Produção',
         EntityCatalog.orders.icon,
         () => ProductionScreen(api: api),
         feature: PlanFeature.production,
       ),
       _NavItem(
-        'Operação',
+        'Produção',
         'Orçamentos',
         EntityCatalog.quotes.icon,
         () => QuotesScreen(api: api),
       ),
       _NavItem(
-        'Operação',
+        'Produção',
         'Pedidos',
         EntityCatalog.customerOrders.icon,
         () => EntityScreen(api: api, config: EntityCatalog.customerOrders),
@@ -283,14 +283,14 @@ class _AppShellState extends State<AppShell> {
       ),
       _NavItem(
         'Gestão',
-        'Calc. Marketplace',
+        'Marketplace',
         Icons.calculate_outlined,
         () => MarketplaceCalculatorScreen(api: api),
         feature: PlanFeature.marketplace,
       ),
       _NavItem(
         'Gestão',
-        'Taxas de Marketplace',
+        'Taxas do Marketplace',
         EntityCatalog.marketplaceFees.icon,
         () => MarketplaceFeesScreen(api: api),
         feature: PlanFeature.marketplace,
@@ -303,7 +303,7 @@ class _AppShellState extends State<AppShell> {
         feature: PlanFeature.financial,
       ),
       _NavItem(
-        'Gestão',
+        'Insumos e Estoque',
         'Estoque',
         EntityCatalog.inventory.icon,
         () => EntityScreen(api: api, config: EntityCatalog.inventory),
@@ -354,13 +354,25 @@ class _AppShellState extends State<AppShell> {
         () => SettingsScreen(controller: widget.controller),
       ),
     );
-    return items
+    final permitted = items
         .where(
           (item) =>
               item.feature == null ||
               widget.controller.canUsePlanFeature(item.feature!),
         )
         .toList();
+    const groupOrder = [
+      'Início',
+      'Produção',
+      'Cadastros',
+      'Insumos e Estoque',
+      'Gestão',
+      'Sistema',
+    ];
+    return [
+      for (final group in groupOrder)
+        ...permitted.where((item) => item.group == group),
+    ];
   }
 
   void _select(int index, {bool closeDrawer = false}) {
@@ -608,13 +620,7 @@ class _AppShellState extends State<AppShell> {
         if (desktop) {
           final desktopSelected = _selected < 0 ? 0 : _selected;
           final desktopItem = items[desktopSelected];
-          final showDesktopQuickAdd = _showQuickAdd(desktopItem.label);
           return Scaffold(
-            // A barra inferior faz parte do layout e, por isso, nunca cobre
-            // ações, filtros ou o último card de uma tela.
-            bottomNavigationBar: showDesktopQuickAdd
-                ? _QuickAddBar(onPressed: _openQuickAdd)
-                : null,
             body: Row(
               children: [
                 SizedBox(
@@ -654,11 +660,10 @@ class _AppShellState extends State<AppShell> {
         }
 
         return Scaffold(
-          // Não usamos FloatingActionButton aqui: ele sobrepunha os itens
-          // inferiores em telas pequenas. A barra reserva o espaço dela.
-          bottomNavigationBar: selected != null && _showQuickAdd(selected.label)
-              ? _QuickAddBar(onPressed: _openQuickAdd)
-              : null,
+          bottomNavigationBar: _MobileNavigationBar(
+            selectedLabel: selected?.label,
+            onSelect: _selectLabel,
+          ),
           appBar: AppBar(
             leading: selected == null
                 ? null
@@ -673,6 +678,12 @@ class _AppShellState extends State<AppShell> {
               child: Divider(height: 1),
             ),
             actions: [
+              if (selected != null && _showQuickAdd(selected.label))
+                IconButton(
+                  onPressed: _openQuickAdd,
+                  tooltip: 'Novo cadastro',
+                  icon: const Icon(Icons.add_circle_outline),
+                ),
               _SyncStatusButton(api: widget.controller.api),
               _NotificationButton(
                 controller: widget.controller,
@@ -793,39 +804,6 @@ class _AppShellState extends State<AppShell> {
   }.contains(label);
 }
 
-class _QuickAddBar extends StatelessWidget {
-  const _QuickAddBar({required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Material(
-      color: colors.surface,
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          // bottomNavigationBar precisa de uma altura finita. Sem este limite,
-          // a barra podia ocupar a tela inteira e esconder o conteúdo.
-          height: 76,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: FloatingActionButton(
-                onPressed: onPressed,
-                tooltip: 'Ações rápidas',
-                child: const Icon(Icons.add),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _NavItem {
   const _NavItem(
     this.group,
@@ -854,15 +832,15 @@ class _MobileStartMenu extends StatelessWidget {
   final String companyName;
 
   static const _shortcuts = [
-    ('Dashboard', 'Visão geral', Icons.dashboard_outlined),
+    ('Dashboard', 'Início', Icons.dashboard_outlined),
+    ('Produtos', 'Produção', Icons.precision_manufacturing_outlined),
+    ('Financeiro', 'Financeiro', Icons.account_balance_wallet_outlined),
+    ('Clientes', 'Clientes', Icons.people_outline),
+    ('Insumos e Estoque', 'Insumos', Icons.inventory_2_outlined),
     ('Pedidos', 'Pedidos', Icons.shopping_bag_outlined),
     ('Orçamentos', 'Orçamentos', Icons.request_quote_outlined),
-    ('Clientes', 'Clientes', Icons.people_outline),
-    ('Produtos', 'Produtos', Icons.inventory_2_outlined),
-    ('Ordens de Produção', 'Produção', Icons.precision_manufacturing_outlined),
-    ('Financeiro', 'Financeiro', Icons.account_balance_wallet_outlined),
-    ('Estoque', 'Estoque', Icons.warehouse_outlined),
-    ('Configurações', 'Mais opções', Icons.grid_view_rounded),
+    ('Lista de Compras', 'Compras', Icons.shopping_cart_outlined),
+    ('Configurações', 'Sistema', Icons.settings_outlined),
   ];
 
   @override
@@ -1026,6 +1004,71 @@ class _QuickMenuRow extends StatelessWidget {
   );
 }
 
+class _MobileNavigationBar extends StatelessWidget {
+  const _MobileNavigationBar({
+    required this.selectedLabel,
+    required this.onSelect,
+  });
+
+  final String? selectedLabel;
+  final ValueChanged<String> onSelect;
+
+  static const _labels = [
+    'Dashboard',
+    'Produtos',
+    'Financeiro',
+    'Clientes',
+    'Configurações',
+  ];
+
+  int get _selectedIndex {
+    if (selectedLabel == null) return 0;
+    if (const {'Produtos', 'Kits', 'Pedidos', 'Ordens de Produção', 'Orçamentos'}
+        .contains(selectedLabel)) {
+      return 1;
+    }
+    final index = _labels.indexOf(selectedLabel!);
+    return index < 0 ? 4 : index;
+  }
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: NavigationBar(
+      selectedIndex: _selectedIndex,
+      onDestinationSelected: (index) => onSelect(_labels[index]),
+      labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+      destinations: const [
+        NavigationDestination(
+          icon: Icon(Icons.home_outlined),
+          selectedIcon: Icon(Icons.home),
+          label: 'Início',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.precision_manufacturing_outlined),
+          selectedIcon: Icon(Icons.precision_manufacturing),
+          label: 'Produção',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.account_balance_wallet_outlined),
+          selectedIcon: Icon(Icons.account_balance_wallet),
+          label: 'Financeiro',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.people_outline),
+          selectedIcon: Icon(Icons.people),
+          label: 'Clientes',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.more_horiz),
+          selectedIcon: Icon(Icons.more),
+          label: 'Mais',
+        ),
+      ],
+    ),
+  );
+}
+
 class _Sidebar extends StatefulWidget {
   const _Sidebar({
     required this.items,
@@ -1169,8 +1212,9 @@ class _SidebarState extends State<_Sidebar> {
 
   IconData _groupIcon(String group) => switch (group) {
     'Início' => Icons.home_outlined,
+    'Produção' => Icons.precision_manufacturing_outlined,
     'Cadastros' => Icons.library_add_outlined,
-    'Operação' => Icons.precision_manufacturing_outlined,
+    'Insumos e Estoque' => Icons.warehouse_outlined,
     'Gestão' => Icons.insights_outlined,
     'Sistema' => Icons.settings_suggest_outlined,
     _ => Icons.folder_outlined,

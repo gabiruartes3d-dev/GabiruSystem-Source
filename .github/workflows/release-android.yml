@@ -1,0 +1,38 @@
+name: Gerar APK Android assinado
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Restaurar chave de assinatura
+        run: |
+          echo "$GABIRU_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/gabiru-release.jks"
+        env:
+          GABIRU_KEYSTORE_BASE64: ${{ secrets.GABIRU_KEYSTORE_BASE64 }}
+      - run: flutter pub get
+      - name: Gerar APK direto assinado
+        run: flutter build apk --flavor direct --release --no-pub
+        env:
+          GABIRU_KEYSTORE_PATH: ${{ runner.temp }}/gabiru-release.jks
+          GABIRU_KEYSTORE_PASSWORD: ${{ secrets.GABIRU_KEYSTORE_PASSWORD }}
+          GABIRU_KEY_ALIAS: ${{ secrets.GABIRU_KEY_ALIAS }}
+          GABIRU_KEY_PASSWORD: ${{ secrets.GABIRU_KEY_PASSWORD }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GabiruSystem-APK
+          path: Frontend/build/app/outputs/flutter-apk/app-direct-release.apk
+          if-no-files-found: error

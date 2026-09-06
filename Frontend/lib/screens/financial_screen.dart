@@ -22,14 +22,16 @@ class _FinancialScreenState extends State<FinancialScreen> {
   List<Map<String, dynamic>> _clients = [];
   bool _loading = true;
   bool _showSales = false;
-  String _period = 'all',
-      _type = '',
+  late DateTime _referenceMonth;
+  String _type = '',
       _status = '',
       _category = '',
       _sort = 'recent';
   @override
   void initState() {
     super.initState();
+    final now = DateTime.now();
+    _referenceMonth = DateTime(now.year, now.month);
     _search.addListener(_refresh);
     _load();
   }
@@ -63,8 +65,8 @@ class _FinancialScreenState extends State<FinancialScreen> {
 
   List<Map<String, dynamic>> get _visible {
     final q = _search.text.trim();
-    final now = DateTime.now();
     final result = _items.where((item) {
+      if (!_isInReferenceMonth(item)) return false;
       if (q.isNotEmpty &&
           !searchableTextMatches(
             '${item['description']} ${item['category']} ${item['client_name'] ?? ''}',
@@ -75,17 +77,6 @@ class _FinancialScreenState extends State<FinancialScreen> {
       if (_type.isNotEmpty && item['type'] != _type) return false;
       if (_status.isNotEmpty && item['status'] != _status) return false;
       if (_category.isNotEmpty && item['category'] != _category) return false;
-      if (_period != 'all') {
-        final date = DateTime.tryParse(item['due_date']?.toString() ?? '');
-        if (date == null) return false;
-        final days = _period == 'today'
-            ? 1
-            : int.tryParse(_period.replaceAll('d', '')) ?? 30;
-        if (date.isBefore(now.subtract(const Duration(days: 1))) ||
-            date.isAfter(now.add(Duration(days: days)))) {
-          return false;
-        }
-      }
       return true;
     }).toList();
     if (_sort == 'value') {
@@ -98,19 +89,45 @@ class _FinancialScreenState extends State<FinancialScreen> {
         (a, b) => '${b['created_date']}'.compareTo('${a['created_date']}'),
       );
     }
+    if (_sort == 'due') {
+      result.sort((a, b) => _financialDate(a).compareTo(_financialDate(b)));
+    }
     return result;
+  }
+
+  DateTime _financialDate(Map<String, dynamic> item) =>
+      DateTime.tryParse(
+        (item['status'] == 'paid'
+                ? item['paid_date'] ?? item['due_date']
+                : item['due_date'] ?? item['created_date'])
+            ?.toString() ??
+            '',
+      ) ??
+      DateTime.fromMillisecondsSinceEpoch(0);
+
+  bool _isInReferenceMonth(Map<String, dynamic> item) {
+    final date = _financialDate(item).toLocal();
+    return date.year == _referenceMonth.year && date.month == _referenceMonth.month;
+  }
+
+  void _changeReferenceMonth(int offset) {
+    setState(() {
+      _referenceMonth = DateTime(
+        _referenceMonth.year,
+        _referenceMonth.month + offset,
+      );
+    });
   }
 
   String get _activeFiltersDescription {
     final filters = <String>[
-      if (_period != 'all')
-        'Período: ${_period == 'today' ? 'Hoje' : _period.replaceAll('d', ' dias')}',
+      'Mês: ${_monthLabel(_referenceMonth)}',
       if (_type.isNotEmpty)
         'Tipo: ${_type == 'receivable' ? 'A receber' : 'A pagar'}',
       if (_status.isNotEmpty) 'Situação: ${_financialStatus(_status).$1}',
       if (_category.isNotEmpty) 'Categoria: $_category',
     ];
-    return filters.isEmpty ? 'Exibindo todos os lançamentos.' : filters.join('  •  ');
+    return filters.join('  •  ');
   }
 
   List<_MonthlyFinancialSummary> get _monthlySummary {
@@ -304,21 +321,29 @@ class _FinancialScreenState extends State<FinancialScreen> {
       );
     }
     final items = _visible;
-    final receivable = _items
+    final monthItems = _items.where(_isInReferenceMonth).toList();
+    // Lançamentos cancelados não participam de nenhum total. Para pagamentos
+    // concluídos usamos a data de pagamento; para os demais, o vencimento.
+    final activeMonthItems = monthItems
+        .where((e) => e['status']?.toString() != 'cancelled')
+        .toList();
+    final receivable = activeMonthItems
         .where((e) => e['type'] == 'receivable' && e['status'] != 'paid')
         .fold<double>(0, (s, e) => s + asDouble(e['value']));
-    final payable = _items
+    final payable = activeMonthItems
         .where((e) => e['type'] == 'payable' && e['status'] != 'paid')
         .fold<double>(0, (s, e) => s + asDouble(e['value']));
-    final overdue = _items
+    final overdue = activeMonthItems
         .where((e) => e['status'] == 'overdue')
         .fold<double>(0, (s, e) => s + asDouble(e['value']));
-    final paidIn = _items
+    final paidIn = activeMonthItems
         .where((e) => e['type'] == 'receivable' && e['status'] == 'paid')
         .fold<double>(0, (s, e) => s + asDouble(e['value']));
-    final paidOut = _items
+    final paidOut = activeMonthItems
         .where((e) => e['type'] == 'payable' && e['status'] == 'paid')
         .fold<double>(0, (s, e) => s + asDouble(e['value']));
+    final realizedBalance = paidIn - paidOut;
+    final projectedBalance = realizedBalance + receivable - payable;
     return LayoutBuilder(
       builder: (context, c) => RefreshIndicator(
         onRefresh: _load,
@@ -383,11 +408,25 @@ class _FinancialScreenState extends State<FinancialScreen> {
                       ],
                     ),
                     const SizedBox(height: 18),
+                    _MonthNavigator(
+                      month: _referenceMonth,
+                      onPrevious: () => _changeReferenceMonth(-1),
+                      onNext: () => _changeReferenceMonth(1),
+                      onCurrent: () {
+                        final now = DateTime.now();
+                        setState(() => _referenceMonth = DateTime(now.year, now.month));
+                      },
+                    ),
+                    const SizedBox(height: 18),
                     LayoutBuilder(
                       builder: (context, grid) {
-                        final w = grid.maxWidth >= 900
-                            ? (grid.maxWidth - 36) / 4
-                            : (grid.maxWidth - 12) / 2;
+                        final columns = grid.maxWidth >= 1120
+                            ? 5
+                            : grid.maxWidth >= 900
+                            ? 4
+                            : 2;
+                        final w =
+                            (grid.maxWidth - (12 * (columns - 1))) / columns;
                         return Wrap(
                           spacing: 12,
                           runSpacing: 12,
@@ -422,8 +461,21 @@ class _FinancialScreenState extends State<FinancialScreen> {
                             SizedBox(
                               width: w,
                               child: MetricCard(
+                                label: 'Saldo Previsto',
+                                value: formatMoney(projectedBalance),
+                                subtitle: 'Entradas e saídas do mês',
+                                icon: Icons.account_balance_outlined,
+                                color: projectedBalance >= 0
+                                    ? Colors.blue
+                                    : Colors.orange,
+                              ),
+                            ),
+                            SizedBox(
+                              width: w,
+                              child: MetricCard(
                                 label: 'Saldo Realizado',
-                                value: formatMoney(paidIn - paidOut),
+                                value: formatMoney(realizedBalance),
+                                subtitle: 'Somente valores pagos',
                                 icon: Icons.account_balance,
                                 color: Colors.blue,
                               ),
@@ -432,8 +484,6 @@ class _FinancialScreenState extends State<FinancialScreen> {
                         );
                       },
                     ),
-                    const SizedBox(height: 18),
-                    _MonthlyFinancialOverview(items: _monthlySummary),
                     const SizedBox(height: 18),
                     Card(
                       child: Padding(
@@ -453,36 +503,11 @@ class _FinancialScreenState extends State<FinancialScreen> {
                             ),
                             const SizedBox(height: 12),
                             Text(
-                              'Período de vencimento',
+                              'Os filtros abaixo são aplicados somente aos lançamentos de ${_monthLabel(_referenceMonth)}.',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: Theme.of(context).colorScheme.onSurfaceVariant,
                               ),
-                            ),
-                            const SizedBox(height: 4),
-                            Wrap(
-                              spacing: 4,
-                              children:
-                                  const [
-                                        ('all', 'Todos os períodos'),
-                                        ('today', 'Vence hoje'),
-                                        ('7d', 'Próximos 7 dias'),
-                                        ('30d', 'Próximos 30 dias'),
-                                      ]
-                                      .map(
-                                        (e) => _period == e.$1
-                                            ? FilledButton(
-                                                onPressed: () =>
-                                                    setState(() => _period = e.$1),
-                                                child: Text(e.$2),
-                                              )
-                                            : TextButton(
-                                                onPressed: () =>
-                                                    setState(() => _period = e.$1),
-                                                child: Text(e.$2),
-                                              ),
-                                      )
-                                      .toList(),
                             ),
                             const SizedBox(height: 12),
                             Wrap(
@@ -743,6 +768,85 @@ DateTime _addMonthsKeepingDay(DateTime date, int monthsToAdd) {
   'cancelled' => ('Cancelado', Icons.cancel_outlined, Colors.grey),
   _ => ('Pendente', Icons.schedule_outlined, Colors.blue),
 };
+
+String _monthLabel(DateTime month) {
+  const months = [
+    'Janeiro',
+    'Fevereiro',
+    'Março',
+    'Abril',
+    'Maio',
+    'Junho',
+    'Julho',
+    'Agosto',
+    'Setembro',
+    'Outubro',
+    'Novembro',
+    'Dezembro',
+  ];
+  return '${months[month.month - 1]} de ${month.year}';
+}
+
+class _MonthNavigator extends StatelessWidget {
+  const _MonthNavigator({
+    required this.month,
+    required this.onPrevious,
+    required this.onNext,
+    required this.onCurrent,
+  });
+
+  final DateTime month;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
+  final VoidCallback onCurrent;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final isCurrent = month.year == now.year && month.month == now.month;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        child: Row(
+          children: [
+            IconButton(
+              onPressed: onPrevious,
+              tooltip: 'Mês anterior',
+              icon: const Icon(Icons.chevron_left),
+            ),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Período financeiro',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    _monthLabel(month),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  if (!isCurrent)
+                    TextButton(
+                      onPressed: onCurrent,
+                      child: const Text('Voltar ao mês atual'),
+                    ),
+                ],
+              ),
+            ),
+            IconButton(
+              onPressed: onNext,
+              tooltip: 'Próximo mês',
+              icon: const Icon(Icons.chevron_right),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class _FinancialTag extends StatelessWidget {
   const _FinancialTag({

@@ -121,6 +121,16 @@ abstract final class AppTheme {
           fontWeight: FontWeight.w600,
         ),
       ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: colors.surfaceContainer,
+        indicatorColor: colors.primaryContainer,
+        labelTextStyle: WidgetStatePropertyAll(
+          TextStyle(color: colors.onSurfaceVariant, fontWeight: FontWeight.w600),
+        ),
+        iconTheme: WidgetStatePropertyAll(
+          IconThemeData(color: colors.onSurfaceVariant),
+        ),
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: fieldFill,
@@ -247,6 +257,11 @@ abstract final class AppTheme {
           side: BorderSide(color: colors.outlineVariant),
         ),
         actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        titleTextStyle: TextStyle(
+          color: colors.onSurface,
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
+        ),
         contentTextStyle: TextStyle(
           color: colors.onSurfaceVariant,
           fontSize: 14,
@@ -257,7 +272,11 @@ abstract final class AppTheme {
         behavior: SnackBarBehavior.floating,
         insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        contentTextStyle: const TextStyle(fontWeight: FontWeight.w500),
+        backgroundColor: colors.surfaceContainerHighest,
+        contentTextStyle: TextStyle(
+          color: colors.onSurface,
+          fontWeight: FontWeight.w600,
+        ),
         actionTextColor: colors.primary,
       ),
       dividerTheme: DividerThemeData(

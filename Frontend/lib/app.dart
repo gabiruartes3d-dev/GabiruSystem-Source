@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'core/app_controller.dart';
 import 'core/app_theme.dart';
@@ -26,8 +27,21 @@ class GabiruApp extends StatelessWidget {
         theme: AppTheme.light(),
         darkTheme: AppTheme.dark(),
         themeMode: controller.darkMode ? ThemeMode.dark : ThemeMode.light,
-        builder: (context, child) =>
-            AppKeyboardBindings(child: child ?? const SizedBox.shrink()),
+        builder: (context, child) {
+          final scheme = Theme.of(context).colorScheme;
+          final isDark = Theme.of(context).brightness == Brightness.dark;
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: SystemUiOverlayStyle(
+              systemNavigationBarColor: scheme.surfaceContainer,
+              systemNavigationBarDividerColor: scheme.surfaceContainer,
+              systemNavigationBarIconBrightness: isDark
+                  ? Brightness.light
+                  : Brightness.dark,
+              systemNavigationBarContrastEnforced: false,
+            ),
+            child: AppKeyboardBindings(child: child ?? const SizedBox.shrink()),
+          );
+        },
         home: _UpdateGate(
           controller: controller,
           child: _AppGate(controller: controller),

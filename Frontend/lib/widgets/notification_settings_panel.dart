@@ -91,13 +91,12 @@ class _NotificationSettingsPanelState extends State<NotificationSettingsPanel> {
             runSpacing: 8,
             children: notificationCategories.entries.map((entry) {
               final enabled = _value.enabledCategories.contains(entry.key);
-              return FilterChip(
-                selected: enabled,
-                avatar: Icon(
-                  enabled ? Icons.check : Icons.notifications_off_outlined,
-                  size: 17,
-                ),
-                label: Text(entry.value),
+              return _notificationStatusChip(
+                context: context,
+                enabled: enabled,
+                label: entry.value,
+                activeIcon: Icons.notifications_active_outlined,
+                inactiveIcon: Icons.notifications_off_outlined,
                 onSelected: (selected) {
                   final categories = {..._value.enabledCategories};
                   selected
@@ -121,9 +120,12 @@ class _NotificationSettingsPanelState extends State<NotificationSettingsPanel> {
             spacing: 8,
             children: [
               for (final day in const [3, 1, 0])
-                FilterChip(
-                  selected: _value.orderLeadDays.contains(day),
-                  label: Text(day == 0 ? 'No dia' : '$day dia(s) antes'),
+                _notificationStatusChip(
+                  context: context,
+                  enabled: _value.orderLeadDays.contains(day),
+                  label: day == 0 ? 'No dia' : '$day dia(s) antes',
+                  activeIcon: Icons.check_circle_outline,
+                  inactiveIcon: Icons.cancel_outlined,
                   onSelected: (selected) {
                     final days = [..._value.orderLeadDays];
                     selected ? days.add(day) : days.remove(day);
@@ -133,9 +135,12 @@ class _NotificationSettingsPanelState extends State<NotificationSettingsPanel> {
                     );
                   },
                 ),
-              FilterChip(
-                selected: _value.alertOverdue,
-                label: const Text('Quando atrasar'),
+              _notificationStatusChip(
+                context: context,
+                enabled: _value.alertOverdue,
+                label: 'Quando atrasar',
+                activeIcon: Icons.check_circle_outline,
+                inactiveIcon: Icons.cancel_outlined,
                 onSelected: (selected) => setState(
                   () => _value = _value.copyWith(alertOverdue: selected),
                 ),
@@ -169,7 +174,12 @@ class _NotificationSettingsPanelState extends State<NotificationSettingsPanel> {
             value: _value.quietEnabled,
             onChanged: (value) =>
                 setState(() => _value = _value.copyWith(quietEnabled: value)),
-            title: const Text('Não perturbe'),
+            title: Row(
+              children: [
+                const Expanded(child: Text('Não perturbe')),
+                _NotificationStateBadge(enabled: _value.quietEnabled),
+              ],
+            ),
             subtitle: Text(
               'Silenciar alertas comuns das ${_value.quietStart} às ${_value.quietEnd}.',
             ),
@@ -211,7 +221,12 @@ class _NotificationSettingsPanelState extends State<NotificationSettingsPanel> {
               onChanged: (value) => setState(
                 () => _value = _value.copyWith(urgentDuringQuiet: value),
               ),
-              title: const Text('Permitir alertas urgentes'),
+              title: Row(
+                children: [
+                  const Expanded(child: Text('Permitir alertas urgentes')),
+                  _NotificationStateBadge(enabled: _value.urgentDuringQuiet),
+                ],
+              ),
               subtitle: const Text(
                 'Alertas críticos continuam aparecendo durante o período silencioso.',
               ),
@@ -222,7 +237,12 @@ class _NotificationSettingsPanelState extends State<NotificationSettingsPanel> {
             value: _value.dailySummary,
             onChanged: (value) =>
                 setState(() => _value = _value.copyWith(dailySummary: value)),
-            title: const Text('Resumo diário'),
+            title: Row(
+              children: [
+                const Expanded(child: Text('Resumo diário')),
+                _NotificationStateBadge(enabled: _value.dailySummary),
+              ],
+            ),
             subtitle: Text(
               'Resumo dos itens importantes às ${_value.dailySummaryTime}.',
             ),
@@ -262,4 +282,55 @@ class _NotificationSettingsPanelState extends State<NotificationSettingsPanel> {
       ),
     ),
   );
+
+  Widget _notificationStatusChip({
+    required BuildContext context,
+    required bool enabled,
+    required String label,
+    required IconData activeIcon,
+    required IconData inactiveIcon,
+    required ValueChanged<bool> onSelected,
+  }) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final color = enabled
+        ? (dark ? const Color(0xFF86EFAC) : const Color(0xFF15803D))
+        : (dark ? const Color(0xFFFCA5A5) : const Color(0xFFDC2626));
+    return FilterChip(
+      selected: enabled,
+      showCheckmark: false,
+      selectedColor: color.withValues(alpha: .16),
+      backgroundColor: color.withValues(alpha: .10),
+      side: BorderSide(color: color.withValues(alpha: .65)),
+      avatar: Icon(enabled ? activeIcon : inactiveIcon, size: 17, color: color),
+      label: Text(label),
+      labelStyle: TextStyle(color: color, fontWeight: FontWeight.w700),
+      onSelected: onSelected,
+    );
+  }
+}
+
+class _NotificationStateBadge extends StatelessWidget {
+  const _NotificationStateBadge({required this.enabled});
+
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final color = enabled
+        ? (dark ? const Color(0xFF86EFAC) : const Color(0xFF15803D))
+        : (dark ? const Color(0xFFFCA5A5) : const Color(0xFFDC2626));
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: .14),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: .65)),
+      ),
+      child: Text(
+        enabled ? 'Ativo' : 'Inativo',
+        style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w800),
+      ),
+    );
+  }
 }

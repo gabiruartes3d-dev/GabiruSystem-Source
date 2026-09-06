@@ -865,35 +865,7 @@ class _MobileStartMenu extends StatelessWidget {
               context,
             ).textTheme.bodyLarge?.copyWith(color: scheme.onSurfaceVariant),
           ),
-          const SizedBox(height: 24),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              mainAxisSpacing: 14,
-              crossAxisSpacing: 14,
-              childAspectRatio: 1.34,
-            ),
-            itemCount: _shortcuts.length,
-            itemBuilder: (context, index) {
-              final shortcut = _shortcuts[index];
-              final itemIndex = items.indexWhere(
-                (item) => item.label == shortcut.$1,
-              );
-              if (itemIndex < 0) return const SizedBox.shrink();
-              return _StartMenuCard(
-                label: shortcut.$2,
-                icon: shortcut.$3,
-                accent: scheme.primary,
-                surface: dark
-                    ? scheme.surfaceContainerHighest
-                    : scheme.primaryContainer.withValues(alpha: .34),
-                onTap: () => onSelect(itemIndex),
-              );
-            },
-          ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 20),
           Text(
             'Acesso rápido',
             style: Theme.of(
@@ -925,6 +897,43 @@ class _MobileStartMenu extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(height: 28),
+          Text(
+            'Organizar por área',
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 12),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              mainAxisSpacing: 14,
+              crossAxisSpacing: 14,
+              childAspectRatio: 1.34,
+            ),
+            itemCount: _shortcuts.length,
+            itemBuilder: (context, index) {
+              final shortcut = _shortcuts[index];
+              final itemIndex = items.indexWhere(
+                (item) => item.label == shortcut.$1,
+              );
+              if (itemIndex < 0) return const SizedBox.shrink();
+              return _StartMenuCard(
+                label: shortcut.$2,
+                icon: shortcut.$3,
+                accent: scheme.primary,
+                surface: dark
+                    ? scheme.surfaceContainerHighest
+                    : scheme.primaryContainer.withValues(alpha: .34),
+                onTap: shortcut.$1 == 'Produtos'
+                    ? () => _openProductionMenu(context)
+                    : () => onSelect(itemIndex),
+              );
+            },
+          ),
         ],
       ),
     );
@@ -933,6 +942,54 @@ class _MobileStartMenu extends StatelessWidget {
   void _selectByLabel(String label) {
     final index = items.indexWhere((item) => item.label == label);
     if (index >= 0) onSelect(index);
+  }
+
+  void _openProductionMenu(BuildContext context) {
+    final productionItems = items.asMap().entries
+        .where((entry) => entry.value.group == 'Produção')
+        .toList();
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Produção',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Escolha o que deseja gerenciar.',
+                style: TextStyle(
+                  color: Theme.of(sheetContext).colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 10),
+              ...productionItems.map(
+                (entry) => ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                  leading: Icon(
+                    entry.value.icon,
+                    color: Theme.of(sheetContext).colorScheme.primary,
+                  ),
+                  title: Text(entry.value.label),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    onSelect(entry.key);
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

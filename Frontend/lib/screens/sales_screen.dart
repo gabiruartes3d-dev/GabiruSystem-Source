@@ -72,7 +72,11 @@ class _SalesScreenState extends State<SalesScreen> {
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
-      if (mounted) setState(() { _loading = false; _hasLoaded = true; });
+      if (mounted)
+        setState(() {
+          _loading = false;
+          _hasLoaded = true;
+        });
     }
   }
 
@@ -407,7 +411,7 @@ class _SalesScreenState extends State<SalesScreen> {
         Padding(
           padding: const EdgeInsets.all(16),
           child: Text(
-            'Vendas de ${_monthLabel(_referenceMonth)} (${items.length})',
+            'Vendas de ${_salesMonthLabel(_referenceMonth)} (${items.length})',
             style: const TextStyle(fontWeight: FontWeight.w600),
           ),
         ),
@@ -475,7 +479,7 @@ class _SalesScreenState extends State<SalesScreen> {
           setState(() => _referenceMonth = DateTime(now.year, now.month));
         },
         icon: const Icon(Icons.calendar_month_outlined, size: 18),
-        label: Text(_monthLabel(_referenceMonth)),
+        label: Text(_salesMonthLabel(_referenceMonth)),
       ),
       IconButton(
         onPressed: () => _changeReferenceMonth(1),
@@ -557,6 +561,24 @@ class _SalesScreenState extends State<SalesScreen> {
       ),
     ),
   );
+}
+
+String _salesMonthLabel(DateTime month) {
+  const months = [
+    'Janeiro',
+    'Fevereiro',
+    'Março',
+    'Abril',
+    'Maio',
+    'Junho',
+    'Julho',
+    'Agosto',
+    'Setembro',
+    'Outubro',
+    'Novembro',
+    'Dezembro',
+  ];
+  return '${months[month.month - 1]} de ${month.year}';
 }
 
 class _SaleDialog extends StatefulWidget {

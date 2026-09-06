@@ -217,7 +217,7 @@ class _KitsScreenState extends State<KitsScreen> {
                           [
                             '${(item['product_sku']?.toString() ?? '').isEmpty ? '' : '${item['product_sku']} · '}Custo unitário: ${formatMoney(item['unit_cost'])}',
                             'Venda unitária: ${formatMoney(item['unit_price'])}',
-                            'Subtotal: custo ${formatMoney(asDouble(item['quantity']) * asDouble(item['unit_cost']))} · venda ${formatMoney(asDouble(item['quantity']) * asDouble(item['unit_price']))}',
+                            'Lucro estimado: ${formatMoney(asDouble(item['quantity']) * (asDouble(item['unit_price']) - asDouble(item['unit_cost'])))}',
                           ].join('\n'),
                         ),
                         isThreeLine: true,

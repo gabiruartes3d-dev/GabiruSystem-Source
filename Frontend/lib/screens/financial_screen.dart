@@ -166,6 +166,60 @@ class _FinancialScreenState extends State<FinancialScreen> {
     }
   }
 
+  Future<void> _changeStatus(Map<String, dynamic> item) async {
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Alterar estado do lançamento',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              ...const [
+                ('pending', 'Pendente', Icons.schedule_outlined),
+                ('paid', 'Pago', Icons.check_circle_outline),
+                ('overdue', 'Vencido', Icons.warning_amber_outlined),
+                ('cancelled', 'Cancelado', Icons.cancel_outlined),
+              ].map(
+                (option) => ListTile(
+                  leading: Icon(option.$3),
+                  title: Text(option.$2),
+                  trailing: item['status'] == option.$1
+                      ? const Icon(Icons.check, color: Colors.green)
+                      : null,
+                  onTap: () => Navigator.pop(sheetContext, option.$1),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (selected == null || selected == item['status'] || !mounted) return;
+    try {
+      final values = <String, dynamic>{'status': selected};
+      if (selected == 'paid') {
+        values['paid_date'] = DateTime.now().toIso8601String().substring(0, 10);
+      }
+      await widget.api.updateEntity(
+        'FinancialEntry',
+        item['id'].toString(),
+        values,
+      );
+      if (mounted) showSuccess(context, 'Estado do lançamento atualizado.');
+      await _load();
+    } catch (error) {
+      if (mounted) showError(context, error);
+    }
+  }
+
   Future<void> _delete(Map<String, dynamic> item) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -403,83 +457,7 @@ class _FinancialScreenState extends State<FinancialScreen> {
                         ),
                       )
                     else
-                      Card(
-                        clipBehavior: Clip.antiAlias,
-                        child: Column(
-                          children: items
-                              .map(
-                                (item) => Column(
-                                  children: [
-                                    ListTile(
-                                      leading: CircleAvatar(
-                                        backgroundColor:
-                                            item['type'] == 'receivable'
-                                            ? Colors.green.withValues(
-                                                alpha: .12,
-                                              )
-                                            : Colors.red.withValues(alpha: .12),
-                                        child: Icon(
-                                          item['type'] == 'receivable'
-                                              ? Icons.south_west
-                                              : Icons.north_east,
-                                          color: item['type'] == 'receivable'
-                                              ? Colors.green
-                                              : Colors.red,
-                                          size: 18,
-                                        ),
-                                      ),
-                                      title: Text(
-                                        item['description']?.toString() ??
-                                            'Entrada',
-                                      ),
-                                      subtitle: Text(
-                                        '${item['category'] ?? 'Sem categoria'}'
-                                        '${(item['client_name']?.toString() ?? '').isNotEmpty ? ' · Cliente: ${item['client_name']}' : ''}'
-                                        ' · Venc. ${item['due_date'] ?? '-'}',
-                                      ),
-                                      trailing: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text(
-                                            formatMoney(
-                                              asDouble(item['value']),
-                                            ),
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                          PopupMenuButton<String>(
-                                            onSelected: (value) {
-                                              if (value == 'edit') _open(item);
-                                              if (value == 'paid') {
-                                                _markPaid(item);
-                                              }
-                                              if (value == 'delete') {
-                                                _delete(item);
-                                              }
-                                            },
-                                            itemBuilder: (_) => [
-                                              const EditRecordMenuItem(),
-                                              if (item['status'] != 'paid')
-                                                const PopupMenuItem(
-                                                  value: 'paid',
-                                                  child: Text(
-                                                    'Marcar como pago',
-                                                  ),
-                                                ),
-                                              const DeleteRecordMenuItem(),
-                                            ],
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const Divider(height: 1),
-                                  ],
-                                ),
-                              )
-                              .toList(),
-                        ),
-                      ),
+                      ...items.map(_financialEntryCard),
                   ],
                 ),
               ),
@@ -505,6 +483,177 @@ class _FinancialScreenState extends State<FinancialScreen> {
           .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
           .toList(),
       onChanged: (v) => onChanged(v ?? ''),
+    ),
+  );
+
+  Widget _financialEntryCard(Map<String, dynamic> item) {
+    final isReceivable = item['type'] == 'receivable';
+    final status = item['status']?.toString() ?? 'pending';
+    final statusInfo = _financialStatus(status);
+    final client = item['client_name']?.toString().trim() ?? '';
+    final paidDate = item['paid_date']?.toString().trim() ?? '';
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CircleAvatar(
+                  backgroundColor: (isReceivable ? Colors.green : Colors.red)
+                      .withValues(alpha: .12),
+                  child: Icon(
+                    isReceivable ? Icons.south_west : Icons.north_east,
+                    color: isReceivable ? Colors.green : Colors.red,
+                    size: 18,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item['description']?.toString() ?? 'Lançamento',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        isReceivable ? 'Conta a receber' : 'Conta a pagar',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      formatMoney(asDouble(item['value'])),
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: isReceivable ? Colors.green : Colors.red,
+                      ),
+                    ),
+                    PopupMenuButton<String>(
+                      padding: EdgeInsets.zero,
+                      tooltip: 'Mais ações',
+                      onSelected: (value) {
+                        if (value == 'edit') _open(item);
+                        if (value == 'paid') _markPaid(item);
+                        if (value == 'delete') _delete(item);
+                      },
+                      itemBuilder: (_) => [
+                        const EditRecordMenuItem(),
+                        if (status != 'paid')
+                          const PopupMenuItem(
+                            value: 'paid',
+                            child: Text('Marcar como pago'),
+                          ),
+                        const DeleteRecordMenuItem(),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _FinancialTag(
+                  label: statusInfo.$1,
+                  icon: statusInfo.$2,
+                  color: statusInfo.$3,
+                ),
+                _FinancialTag(
+                  label: item['category']?.toString() ?? 'Sem categoria',
+                  icon: Icons.sell_outlined,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                _FinancialTag(
+                  label: 'Venc. ${item['due_date'] ?? '-'}',
+                  icon: Icons.event_outlined,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+                if (client.isNotEmpty)
+                  _FinancialTag(
+                    label: client,
+                    icon: Icons.person_outline,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                if (paidDate.isNotEmpty)
+                  _FinancialTag(
+                    label: 'Pago em $paidDate',
+                    icon: Icons.check_circle_outline,
+                    color: Colors.green,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: () => _changeStatus(item),
+                icon: const Icon(Icons.sync_outlined, size: 18),
+                label: const Text('Alterar estado'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+(String, IconData, Color) _financialStatus(String status) => switch (status) {
+  'paid' => ('Pago', Icons.check_circle_outline, Colors.green),
+  'overdue' => ('Vencido', Icons.warning_amber_outlined, Colors.orange),
+  'cancelled' => ('Cancelado', Icons.cancel_outlined, Colors.grey),
+  _ => ('Pendente', Icons.schedule_outlined, Colors.blue),
+};
+
+class _FinancialTag extends StatelessWidget {
+  const _FinancialTag({
+    required this.label,
+    required this.icon,
+    required this.color,
+  });
+
+  final String label;
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: .10),
+      borderRadius: BorderRadius.circular(999),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: color),
+        const SizedBox(width: 5),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 180),
+          child: Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color),
+          ),
+        ),
+      ],
     ),
   );
 }

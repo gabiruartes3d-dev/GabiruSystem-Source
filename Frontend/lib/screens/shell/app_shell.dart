@@ -805,13 +805,20 @@ class _QuickAddBar extends StatelessWidget {
       color: colors.surface,
       child: SafeArea(
         top: false,
-        minimum: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-        child: Align(
-          alignment: Alignment.centerRight,
-          child: FloatingActionButton(
-            onPressed: onPressed,
-            tooltip: 'Ações rápidas',
-            child: const Icon(Icons.add),
+        child: SizedBox(
+          // bottomNavigationBar precisa de uma altura finita. Sem este limite,
+          // a barra podia ocupar a tela inteira e esconder o conteúdo.
+          height: 76,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: FloatingActionButton(
+                onPressed: onPressed,
+                tooltip: 'Ações rápidas',
+                child: const Icon(Icons.add),
+              ),
+            ),
           ),
         ),
       ),

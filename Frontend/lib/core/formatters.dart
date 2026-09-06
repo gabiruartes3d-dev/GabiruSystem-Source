@@ -129,12 +129,42 @@ class UpperCaseTextFormatter extends TextInputFormatter {
 }
 
 String formatDate(Object? value) {
-  final parsed = DateTime.tryParse(value?.toString() ?? '');
+  final parsed = parseDate(value);
   if (parsed == null) return '—';
   final local = parsed.toLocal();
   final day = local.day.toString().padLeft(2, '0');
   final month = local.month.toString().padLeft(2, '0');
   return '$day/$month/${local.year}';
+}
+
+/// Aceita tanto a data técnica já salva (AAAA-MM-DD) quanto o formato que a
+/// pessoa vê e digita no Brasil (DD/MM/AAAA).
+DateTime? parseDate(Object? value) {
+  final text = value?.toString().trim() ?? '';
+  if (text.isEmpty) return null;
+  final technical = DateTime.tryParse(text);
+  if (technical != null) return technical;
+  final match = RegExp(r'^(\d{1,2})/(\d{1,2})/(\d{4})$').firstMatch(text);
+  if (match == null) return null;
+  final day = int.parse(match.group(1)!);
+  final month = int.parse(match.group(2)!);
+  final year = int.parse(match.group(3)!);
+  final date = DateTime(year, month, day);
+  return date.year == year && date.month == month && date.day == day
+      ? date
+      : null;
+}
+
+String formatDateInput(Object? value) {
+  final parsed = parseDate(value);
+  if (parsed == null) return value?.toString() ?? '';
+  return '${parsed.day.toString().padLeft(2, '0')}/${parsed.month.toString().padLeft(2, '0')}/${parsed.year}';
+}
+
+String isoDate(Object? value) {
+  final parsed = parseDate(value);
+  if (parsed == null) return value?.toString().trim() ?? '';
+  return '${parsed.year.toString().padLeft(4, '0')}-${parsed.month.toString().padLeft(2, '0')}-${parsed.day.toString().padLeft(2, '0')}';
 }
 
 double asDouble(Object? value) {

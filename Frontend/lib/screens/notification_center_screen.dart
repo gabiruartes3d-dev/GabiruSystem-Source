@@ -435,7 +435,7 @@ class _ReminderDialogState extends State<_ReminderDialog> {
         DateTime.now().add(const Duration(hours: 1));
     _title.text = item['title']?.toString() ?? '';
     _description.text = item['description']?.toString() ?? '';
-    _date.text = scheduled.toIso8601String().substring(0, 10);
+    _date.text = formatDateInput(scheduled);
     _time.text =
         '${scheduled.hour.toString().padLeft(2, '0')}:${scheduled.minute.toString().padLeft(2, '0')}';
     _priority = item['priority']?.toString() ?? 'normal';
@@ -457,12 +457,12 @@ class _ReminderDialogState extends State<_ReminderDialog> {
   Future<void> _pickDate() async {
     final selected = await showDatePicker(
       context: context,
-      initialDate: DateTime.tryParse(_date.text) ?? DateTime.now(),
+      initialDate: parseDate(_date.text) ?? DateTime.now(),
       firstDate: DateTime.now().subtract(const Duration(days: 1)),
       lastDate: DateTime(2100),
     );
     if (selected != null) {
-      _date.text = selected.toIso8601String().substring(0, 10);
+      _date.text = formatDateInput(selected);
     }
   }
 
@@ -483,7 +483,8 @@ class _ReminderDialogState extends State<_ReminderDialog> {
 
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
-    final date = DateTime.parse(_date.text);
+    final date = parseDate(_date.text);
+    if (date == null) return;
     final parts = _time.text.split(':');
     final scheduled = DateTime(
       date.year,

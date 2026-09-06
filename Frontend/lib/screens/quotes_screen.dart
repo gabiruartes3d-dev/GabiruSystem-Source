@@ -1321,7 +1321,7 @@ class _QuoteWizardState extends State<_QuoteWizard> {
     _payment = item['payment_method']?.toString() ?? 'pix';
     _quoteDate.text = item['quote_date']?.toString() ?? today;
     _deliveryDate.text = item['delivery_date']?.toString() ?? '';
-    _validUntil.text = item['valid_until']?.toString() ?? '';
+    _validUntil.text = formatDateInput(item['valid_until']);
     _notes.text = item['notes']?.toString() ?? '';
     _paymentTerms.text = _fixedPaymentTerms;
     _pixDiscount.text = item['pix_discount']?.toString() ?? '0';
@@ -1445,7 +1445,7 @@ class _QuoteWizardState extends State<_QuoteWizard> {
       'payment_terms': _fixedPaymentTerms,
       'marketplace_fee_id': _feeId,
       'marketplace_fee_name': _fee?['name'] ?? '',
-      'valid_until': _validUntil.text,
+      'valid_until': isoDate(_validUntil.text),
       'notes': _notes.text.trim(),
     });
   }
@@ -1453,11 +1453,11 @@ class _QuoteWizardState extends State<_QuoteWizard> {
   Future<void> _pick(TextEditingController controller) async {
     final d = await showDatePicker(
       context: context,
-      initialDate: DateTime.tryParse(controller.text) ?? DateTime.now(),
+      initialDate: parseDate(controller.text) ?? DateTime.now(),
       firstDate: DateTime(2020),
       lastDate: DateTime(2100),
     );
-    if (d != null) controller.text = d.toIso8601String().substring(0, 10);
+    if (d != null) controller.text = formatDateInput(d);
   }
 
   Future<void> _quickClient() async {

@@ -78,7 +78,7 @@ class _OrderWizardDialogState extends State<OrderWizardDialog> {
     _quantity.text = item['quantity']?.toString() ?? '1';
     _customPrintTime.text = item['print_time_hours']?.toString() ?? '0';
     _customUnitPrice.text = item['unit_price']?.toString() ?? '0';
-    _deadline.text = item['deadline']?.toString() ?? '';
+    _deadline.text = formatDateInput(item['deadline']);
     _deadlineTime.text = item['deadline_time']?.toString() ?? '18:00';
     final manualMinutes = asDouble(
       item['estimated_production_minutes_manual'],
@@ -278,7 +278,7 @@ class _OrderWizardDialogState extends State<OrderWizardDialog> {
       'notes': _notes.text.trim(),
       'files': _files,
       'status': widget.initial?['status'] ?? 'new',
-      'deadline': _deadline.text,
+      'deadline': isoDate(_deadline.text),
       'deadline_time': _deadlineTime.text,
       'unit_cost': round2(_totalCost / _qty),
       'unit_price': round2(_unitPrice),
@@ -303,12 +303,12 @@ class _OrderWizardDialogState extends State<OrderWizardDialog> {
   Future<void> _pickDeadline() async {
     final selected = await showDatePicker(
       context: context,
-      initialDate: DateTime.tryParse(_deadline.text) ?? DateTime.now(),
+      initialDate: parseDate(_deadline.text) ?? DateTime.now(),
       firstDate: DateTime(2020),
       lastDate: DateTime(2100),
     );
     if (selected != null) {
-      _deadline.text = selected.toIso8601String().substring(0, 10);
+      _deadline.text = formatDateInput(selected);
     }
   }
 

@@ -82,6 +82,8 @@ class _EntityFormDialogState extends State<EntityFormDialog> {
                 ? formatPhone(value)
                 : field.key == 'zip_code'
                 ? formatCep(value)
+                : field.kind == FieldKind.date
+                ? formatDateInput(value)
                 : value?.toString() ?? '',
           );
       }
@@ -198,6 +200,8 @@ class _EntityFormDialogState extends State<EntityFormDialog> {
             result[field.key] = text.isEmpty
                 ? (field.defaultValue ?? const [])
                 : jsonDecode(text);
+          case FieldKind.date:
+            result[field.key] = isoDate(_controllers[field.key]!.text);
           default:
             final text = _controllers[field.key]!.text.trim();
             result[field.key] = _isPhoneField(field.key)
@@ -390,7 +394,7 @@ class _EntityFormDialogState extends State<EntityFormDialog> {
   }
 
   Future<void> _pickDate(TextEditingController controller) async {
-    final initial = DateTime.tryParse(controller.text) ?? DateTime.now();
+    final initial = parseDate(controller.text) ?? DateTime.now();
     final selected = await showDatePicker(
       context: context,
       initialDate: initial,
@@ -398,7 +402,7 @@ class _EntityFormDialogState extends State<EntityFormDialog> {
       lastDate: DateTime(2100),
     );
     if (selected != null) {
-      controller.text = selected.toIso8601String().substring(0, 10);
+      controller.text = formatDateInput(selected);
     }
   }
 }

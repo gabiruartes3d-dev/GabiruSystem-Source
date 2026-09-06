@@ -82,10 +82,10 @@ class _CustomerOrderDialogState extends State<CustomerOrderDialog> {
     _priority = initial['priority']?.toString() ?? 'normal';
     _paymentStatus = initial['payment_status']?.toString() ?? 'pending';
     _source = initial['source']?.toString() ?? 'whatsapp';
-    _receivedDate.text =
-        initial['received_date']?.toString() ??
-        DateTime.now().toIso8601String().substring(0, 10);
-    _deadline.text = initial['deadline']?.toString() ?? '';
+    _receivedDate.text = formatDateInput(
+      initial['received_date'] ?? DateTime.now(),
+    );
+    _deadline.text = formatDateInput(initial['deadline']);
     _deadlineTime.text = initial['deadline_time']?.toString() ?? '18:00';
     final estimated = asDouble(
       initial['estimated_production_minutes_manual'],
@@ -128,12 +128,12 @@ class _CustomerOrderDialogState extends State<CustomerOrderDialog> {
   Future<void> _pickDate(TextEditingController controller) async {
     final selected = await showDatePicker(
       context: context,
-      initialDate: DateTime.tryParse(controller.text) ?? DateTime.now(),
+      initialDate: parseDate(controller.text) ?? DateTime.now(),
       firstDate: DateTime(2020),
       lastDate: DateTime(2100),
     );
     if (selected != null) {
-      controller.text = selected.toIso8601String().substring(0, 10);
+      controller.text = formatDateInput(selected);
     }
   }
 
@@ -191,8 +191,8 @@ class _CustomerOrderDialogState extends State<CustomerOrderDialog> {
         'quantity': asDouble(_quantity.text),
         'status': _status,
         'priority': _priority,
-        'received_date': _receivedDate.text,
-        'deadline': _deadline.text,
+        'received_date': isoDate(_receivedDate.text),
+        'deadline': isoDate(_deadline.text),
         'deadline_time': _deadlineTime.text,
         'estimated_production_minutes_manual': estimatedMinutes,
         'safety_margin_minutes': (asDouble(_safetyMarginHours.text) * 60)

@@ -29,7 +29,6 @@ import '../production_screen.dart';
 import '../products_screen.dart';
 import '../quotes_screen.dart';
 import '../reports_screen.dart';
-import '../sales_screen.dart';
 import '../saas_dashboard_screen.dart';
 import '../saas_panel_screen.dart';
 import '../settings_screen.dart';
@@ -273,13 +272,6 @@ class _AppShellState extends State<AppShell> {
         'Pedidos',
         EntityCatalog.customerOrders.icon,
         () => EntityScreen(api: api, config: EntityCatalog.customerOrders),
-        feature: PlanFeature.orders,
-      ),
-      _NavItem(
-        'Operação',
-        'Vendas',
-        Icons.shopping_cart_outlined,
-        () => SalesScreen(api: api),
         feature: PlanFeature.orders,
       ),
       _NavItem(
@@ -616,13 +608,12 @@ class _AppShellState extends State<AppShell> {
         if (desktop) {
           final desktopSelected = _selected < 0 ? 0 : _selected;
           final desktopItem = items[desktopSelected];
+          final showDesktopQuickAdd = _showQuickAdd(desktopItem.label);
           return Scaffold(
-            floatingActionButton: _showQuickAdd(desktopItem.label)
-                ? FloatingActionButton(
-                    onPressed: _openQuickAdd,
-                    tooltip: 'Ações rápidas',
-                    child: const Icon(Icons.add),
-                  )
+            // A barra inferior faz parte do layout e, por isso, nunca cobre
+            // ações, filtros ou o último card de uma tela.
+            bottomNavigationBar: showDesktopQuickAdd
+                ? _QuickAddBar(onPressed: _openQuickAdd)
                 : null,
             body: Row(
               children: [
@@ -663,13 +654,10 @@ class _AppShellState extends State<AppShell> {
         }
 
         return Scaffold(
-          floatingActionButton:
-              selected != null && _showQuickAdd(selected.label)
-              ? FloatingActionButton(
-                  onPressed: _openQuickAdd,
-                  tooltip: 'Ações rápidas',
-                  child: const Icon(Icons.add),
-                )
+          // Não usamos FloatingActionButton aqui: ele sobrepunha os itens
+          // inferiores em telas pequenas. A barra reserva o espaço dela.
+          bottomNavigationBar: selected != null && _showQuickAdd(selected.label)
+              ? _QuickAddBar(onPressed: _openQuickAdd)
               : null,
           appBar: AppBar(
             leading: selected == null
@@ -803,6 +791,32 @@ class _AppShellState extends State<AppShell> {
     'Auditoria',
     'Relatórios',
   }.contains(label);
+}
+
+class _QuickAddBar extends StatelessWidget {
+  const _QuickAddBar({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: colors.surface,
+      child: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: FloatingActionButton(
+            onPressed: onPressed,
+            tooltip: 'Ações rápidas',
+            child: const Icon(Icons.add),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _NavItem {

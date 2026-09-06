@@ -15,9 +15,10 @@ import '../widgets/record_action_menu.dart';
 import '../widgets/responsive_page_header.dart';
 
 class SalesScreen extends StatefulWidget {
-  const SalesScreen({super.key, required this.api});
+  const SalesScreen({super.key, required this.api, this.onShowFinancial});
 
   final ApiClient api;
+  final VoidCallback? onShowFinancial;
 
   @override
   State<SalesScreen> createState() => _SalesScreenState();
@@ -182,6 +183,15 @@ class _SalesScreenState extends State<SalesScreen> {
                       description:
                           'Acompanhe suas vendas e o desempenho comercial.',
                       actions: [
+                        if (widget.onShowFinancial != null)
+                          OutlinedButton.icon(
+                            onPressed: widget.onShowFinancial,
+                            icon: const Icon(
+                              Icons.account_balance_wallet_outlined,
+                              size: 18,
+                            ),
+                            label: const Text('Lançamentos'),
+                          ),
                         FilledButton.icon(
                           onPressed: _register,
                           icon: const Icon(Icons.add, size: 18),
@@ -586,15 +596,14 @@ class _SaleDialogState extends State<_SaleDialog> {
     _discountType = initial['discount_type']?.toString() ?? 'fixed';
     _discount.text = initial['discount_value']?.toString() ?? '0';
     _paymentMethod = initial['payment_method']?.toString() ?? 'pix';
-    _creditDueDate.text = initial['credit_due_date']?.toString() ?? '';
+    _creditDueDate.text = formatDateInput(initial['credit_due_date']);
     _notes.text = initial['notes']?.toString() ?? '';
     final savedDate = saleOrderDate(initial) ?? DateTime.now();
-    _date.text = savedDate.toIso8601String().substring(0, 10);
+    _date.text = formatDateInput(savedDate);
     if (_paymentMethod == 'fiado' && _creditDueDate.text.isEmpty) {
-      _creditDueDate.text = savedDate
-          .add(const Duration(days: 30))
-          .toIso8601String()
-          .substring(0, 10);
+      _creditDueDate.text = formatDateInput(
+        savedDate.add(const Duration(days: 30)),
+      );
     }
     if (widget.initial == null && widget.products.isNotEmpty) {
       _pendingProduct = widget.products.first;
@@ -737,12 +746,12 @@ class _SaleDialogState extends State<_SaleDialog> {
   Future<void> _pickDate() async {
     final selected = await showDatePicker(
       context: context,
-      initialDate: DateTime.tryParse(_date.text) ?? DateTime.now(),
+      initialDate: parseDate(_date.text) ?? DateTime.now(),
       firstDate: DateTime(2020),
       lastDate: DateTime(2100),
     );
     if (selected != null) {
-      _date.text = selected.toIso8601String().substring(0, 10);
+      _date.text = formatDateInput(selected);
     }
   }
 
@@ -750,15 +759,15 @@ class _SaleDialogState extends State<_SaleDialog> {
     final selected = await showDatePicker(
       context: context,
       initialDate:
-          DateTime.tryParse(_creditDueDate.text) ??
-          (DateTime.tryParse(_date.text) ?? DateTime.now()).add(
+          parseDate(_creditDueDate.text) ??
+          (parseDate(_date.text) ?? DateTime.now()).add(
             const Duration(days: 30),
           ),
       firstDate: DateTime(2020),
       lastDate: DateTime(2100),
     );
     if (selected != null) {
-      _creditDueDate.text = selected.toIso8601String().substring(0, 10);
+      _creditDueDate.text = formatDateInput(selected);
     }
   }
 
@@ -800,8 +809,10 @@ class _SaleDialogState extends State<_SaleDialog> {
       'profit': financials.profit,
       'profit_margin': financials.marginPercent,
       'payment_method': _paymentMethod,
-      'credit_due_date': _paymentMethod == 'fiado' ? _creditDueDate.text : null,
-      'completed_date': _date.text,
+      'credit_due_date': _paymentMethod == 'fiado'
+          ? isoDate(_creditDueDate.text)
+          : null,
+      'completed_date': isoDate(_date.text),
       'notes': _notes.text.trim(),
       'status': 'finished',
       if (widget.initial?['order_number'] != null)
@@ -1068,12 +1079,10 @@ class _SaleDialogState extends State<_SaleDialog> {
                               if (_paymentMethod == 'fiado' &&
                                   _creditDueDate.text.isEmpty) {
                                 final saleDate =
-                                    DateTime.tryParse(_date.text) ??
-                                    DateTime.now();
-                                _creditDueDate.text = saleDate
-                                    .add(const Duration(days: 30))
-                                    .toIso8601String()
-                                    .substring(0, 10);
+                                    parseDate(_date.text) ?? DateTime.now();
+                                _creditDueDate.text = formatDateInput(
+                                  saleDate.add(const Duration(days: 30)),
+                                );
                               }
                             }),
                           ),

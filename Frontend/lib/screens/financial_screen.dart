@@ -7,6 +7,7 @@ import '../widgets/feedback.dart';
 import '../widgets/legacy_form.dart';
 import '../widgets/metric_card.dart';
 import '../widgets/record_action_menu.dart';
+import 'sales_screen.dart';
 
 class FinancialScreen extends StatefulWidget {
   const FinancialScreen({super.key, required this.api});
@@ -20,6 +21,7 @@ class _FinancialScreenState extends State<FinancialScreen> {
   List<Map<String, dynamic>> _items = [];
   List<Map<String, dynamic>> _clients = [];
   bool _loading = true;
+  bool _showSales = false;
   String _period = 'all',
       _type = '',
       _status = '',
@@ -152,7 +154,7 @@ class _FinancialScreenState extends State<FinancialScreen> {
     try {
       if (item == null) {
         final installments = asDouble(values['installments']).toInt().clamp(1, 120);
-        final dueDate = DateTime.tryParse(values['due_date']?.toString() ?? '');
+        final dueDate = parseDate(values['due_date']);
         if (installments > 1 && dueDate == null) {
           showError(context, 'Selecione a data da primeira parcela.');
           return;
@@ -295,6 +297,12 @@ class _FinancialScreenState extends State<FinancialScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_showSales) {
+      return SalesScreen(
+        api: widget.api,
+        onShowFinancial: () => setState(() => _showSales = false),
+      );
+    }
     final items = _visible;
     final receivable = _items
         .where((e) => e['type'] == 'receivable' && e['status'] != 'paid')
@@ -356,10 +364,21 @@ class _FinancialScreenState extends State<FinancialScreen> {
                             ),
                           ],
                         ),
-                        FilledButton.icon(
-                          onPressed: () => _open(),
-                          icon: const Icon(Icons.add, size: 18),
-                          label: const Text('Nova Entrada'),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: () => setState(() => _showSales = true),
+                              icon: const Icon(Icons.shopping_cart_outlined, size: 18),
+                              label: const Text('Vendas'),
+                            ),
+                            FilledButton.icon(
+                              onPressed: () => _open(),
+                              icon: const Icon(Icons.add, size: 18),
+                              label: const Text('Nova Entrada'),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -958,7 +977,7 @@ class _FinancialDialogState extends State<_FinancialDialog> {
     _clientPhone = i['client_phone']?.toString() ?? '';
     _description.text = i['description']?.toString() ?? '';
     _value.text = i['value']?.toString() ?? '';
-    _due.text = i['due_date']?.toString() ?? '';
+    _due.text = formatDateInput(i['due_date']);
     _installments.text = i['installments']?.toString() ?? '1';
     _notes.text = i['notes']?.toString() ?? '';
     _parcel = asDouble(i['installments']) > 1;
@@ -975,16 +994,16 @@ class _FinancialDialogState extends State<_FinancialDialog> {
   Future<void> _pick() async {
     final d = await showDatePicker(
       context: context,
-      initialDate: DateTime.tryParse(_due.text) ?? DateTime.now(),
+      initialDate: parseDate(_due.text) ?? DateTime.now(),
       firstDate: DateTime(2020),
       lastDate: DateTime(2100),
     );
-    if (d != null) _due.text = d.toIso8601String().substring(0, 10);
+    if (d != null) _due.text = formatDateInput(d);
   }
 
   void _save() {
     if (_description.text.trim().isEmpty || asDouble(_value.text) <= 0) return;
-    if (_parcel && DateTime.tryParse(_due.text) == null) {
+    if (_parcel && parseDate(_due.text) == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Selecione a data da primeira parcela.')),
       );
@@ -995,7 +1014,7 @@ class _FinancialDialogState extends State<_FinancialDialog> {
       'description': _description.text.trim(),
       'value': asDouble(_value.text),
       'category': _category,
-      'due_date': _due.text,
+      'due_date': isoDate(_due.text),
       'installments': _parcel
           ? asDouble(_installments.text).toInt().clamp(1, 120)
           : 1,

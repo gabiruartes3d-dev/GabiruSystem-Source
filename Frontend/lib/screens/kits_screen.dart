@@ -199,6 +199,8 @@ class _KitsScreenState extends State<KitsScreen> {
               Text(kit['description'].toString()),
               const SizedBox(height: 18),
             ],
+            _KitProductImageCarousel(items: items),
+            const SizedBox(height: 18),
             FormSection(
               title: 'Produtos do kit',
               child: Column(
@@ -412,6 +414,171 @@ class _KitsScreenState extends State<KitsScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _KitProductImageCarousel extends StatefulWidget {
+  const _KitProductImageCarousel({required this.items});
+
+  final List<Map<String, dynamic>> items;
+
+  @override
+  State<_KitProductImageCarousel> createState() =>
+      _KitProductImageCarouselState();
+}
+
+class _KitProductImageCarouselState extends State<_KitProductImageCarousel> {
+  late final PageController _controller;
+  int _page = 0;
+
+  List<Map<String, dynamic>> get _slides {
+    final seen = <String>{};
+    return widget.items.where((item) {
+      final image = item['product_image']?.toString().trim() ?? '';
+      return image.isNotEmpty && seen.add(image);
+    }).toList();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = PageController();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _move(int offset) {
+    final slides = _slides;
+    if (slides.length < 2) return;
+    final next = (_page + offset).clamp(0, slides.length - 1).toInt();
+    _controller.animateToPage(
+      next,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final slides = _slides;
+    if (slides.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    return FormSection(
+      title: 'Imagens dos produtos',
+      description: slides.length == 1
+          ? 'Imagem do produto incluído no kit.'
+          : 'Deslize para visualizar os produtos incluídos no kit.',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: 230,
+            child: Stack(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: PageView.builder(
+                    controller: _controller,
+                    itemCount: slides.length,
+                    onPageChanged: (index) => setState(() => _page = index),
+                    itemBuilder: (context, index) {
+                      final item = slides[index];
+                      final image = item['product_image'].toString();
+                      return Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          ColoredBox(
+                            color: theme.colorScheme.surfaceContainerHighest,
+                            child: Image.network(
+                              image,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => const Center(
+                                child: Icon(
+                                  Icons.broken_image_outlined,
+                                  size: 42,
+                                ),
+                              ),
+                            ),
+                          ),
+                          Align(
+                            alignment: Alignment.bottomCenter,
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.fromLTRB(14, 22, 14, 12),
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [Colors.transparent, Colors.black87],
+                                ),
+                              ),
+                              child: Text(
+                                item['product_name']?.toString() ?? 'Produto',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+                if (slides.length > 1) ...[
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: IconButton.filledTonal(
+                      tooltip: 'Imagem anterior',
+                      onPressed: _page == 0 ? null : () => _move(-1),
+                      icon: const Icon(Icons.chevron_left),
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: IconButton.filledTonal(
+                      tooltip: 'Próxima imagem',
+                      onPressed: _page == slides.length - 1
+                          ? null
+                          : () => _move(1),
+                      icon: const Icon(Icons.chevron_right),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (slides.length > 1) ...[
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(
+                slides.length,
+                (index) => AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  width: index == _page ? 18 : 7,
+                  height: 7,
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  decoration: BoxDecoration(
+                    color: index == _page
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.outlineVariant,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

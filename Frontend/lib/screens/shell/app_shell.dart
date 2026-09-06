@@ -28,6 +28,7 @@ import '../production_screen.dart';
 import '../products_screen.dart';
 import '../quotes_screen.dart';
 import '../reports_screen.dart';
+import '../sales_screen.dart';
 import '../saas_dashboard_screen.dart';
 import '../saas_panel_screen.dart';
 import '../settings_screen.dart';
@@ -946,7 +947,9 @@ class _MobileStartMenu extends StatelessWidget {
   }
 
   void _openProductionMenu(BuildContext context) {
-    final productionItems = items.asMap().entries
+    final productionItems = items
+        .asMap()
+        .entries
         .where((entry) => entry.value.group == 'Produção')
         .toList();
     showModalBottomSheet<void>(
@@ -1081,8 +1084,13 @@ class _MobileNavigationBar extends StatelessWidget {
 
   int get _selectedIndex {
     if (selectedLabel == null) return 0;
-    if (const {'Produtos', 'Kits', 'Pedidos', 'Ordens de Produção', 'Orçamentos'}
-        .contains(selectedLabel)) {
+    if (const {
+      'Produtos',
+      'Kits',
+      'Pedidos',
+      'Ordens de Produção',
+      'Orçamentos',
+    }.contains(selectedLabel)) {
       return 1;
     }
     final index = _labels.indexOf(selectedLabel!);

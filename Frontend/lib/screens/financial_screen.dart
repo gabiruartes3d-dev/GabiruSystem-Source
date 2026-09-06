@@ -510,49 +510,88 @@ class _FinancialScreenState extends State<FinancialScreen> {
                               ),
                             ),
                             const SizedBox(height: 12),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                SizedBox(
-                                  width: 250,
-                                  child: AppSearchField(
-                                    controller: _search,
-                                    hintText: 'Buscar descrição ou cliente...',
-                                  ),
-                                ),
-                                _select('Tipo do lançamento', _type, const {
-                                  '': 'Todos os tipos',
-                                  'receivable': 'Conta a receber',
-                                  'payable': 'Conta a pagar',
-                                }, (v) => setState(() => _type = v)),
-                                _select('Situação do pagamento', _status, const {
-                                  '': 'Todas as situações',
-                                  'pending': 'Pendente',
-                                  'paid': 'Pago',
-                                  'overdue': 'Vencido',
-                                  'cancelled': 'Cancelado',
-                                }, (v) => setState(() => _status = v)),
-                                _select('Categoria', _category, {
-                                  '': 'Todas as categorias',
-                                  ...{
-                                    for (final c
-                                        in _items
-                                            .map(
-                                              (e) =>
-                                                  e['category']?.toString() ?? '',
-                                            )
-                                            .where((e) => e.isNotEmpty)
-                                            .toSet())
-                                      c: c,
-                                  },
-                                }, (v) => setState(() => _category = v)),
-                                _select('Ordenar lançamentos', _sort, const {
-                                  'due': 'Por vencimento',
-                                  'value': 'Do maior valor',
-                                  'recent': 'Mais recentes primeiro',
-                                }, (v) => setState(() => _sort = v)),
-                              ],
+                            LayoutBuilder(
+                              builder: (context, filters) {
+                                final twoColumns = filters.maxWidth >= 600;
+                                final fieldWidth = twoColumns
+                                    ? (filters.maxWidth - 12) / 2
+                                    : filters.maxWidth;
+                                return Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    AppSearchField(
+                                      controller: _search,
+                                      hintText: 'Buscar descrição ou cliente...',
+                                    ),
+                                    const SizedBox(height: 16),
+                                    Wrap(
+                                      spacing: 16,
+                                      runSpacing: 16,
+                                      children: [
+                                        _select(
+                                          'Tipo do lançamento',
+                                          _type,
+                                          const {
+                                            '': 'Todos os tipos',
+                                            'receivable': 'Conta a receber',
+                                            'payable': 'Conta a pagar',
+                                          },
+                                          (v) => setState(() => _type = v),
+                                          width: fieldWidth,
+                                        ),
+                                        _select(
+                                          'Situação do pagamento',
+                                          _status,
+                                          const {
+                                            '': 'Todas as situações',
+                                            'pending': 'Pendente',
+                                            'paid': 'Pago',
+                                            'overdue': 'Vencido',
+                                            'cancelled': 'Cancelado',
+                                          },
+                                          (v) => setState(() => _status = v),
+                                          width: fieldWidth,
+                                        ),
+                                        _select(
+                                          'Categoria',
+                                          _category,
+                                          {
+                                            '': 'Todas as categorias',
+                                            ...{
+                                              for (final c
+                                                  in _items
+                                                      .map(
+                                                        (e) => e['category']
+                                                                ?.toString() ??
+                                                            '',
+                                                      )
+                                                      .where(
+                                                        (e) => e.isNotEmpty,
+                                                      )
+                                                      .toSet())
+                                                c: c,
+                                            },
+                                          },
+                                          (v) => setState(() => _category = v),
+                                          width: fieldWidth,
+                                        ),
+                                        _select(
+                                          'Ordenar lançamentos',
+                                          _sort,
+                                          const {
+                                            'due': 'Por vencimento',
+                                            'value': 'Do maior valor',
+                                            'recent': 'Mais recentes primeiro',
+                                          },
+                                          (v) => setState(() => _sort = v),
+                                          width: fieldWidth,
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                );
+                              },
                             ),
                             const SizedBox(height: 10),
                             Text(
@@ -602,9 +641,11 @@ class _FinancialScreenState extends State<FinancialScreen> {
     String label,
     String value,
     Map<String, String> items,
-    ValueChanged<String> onChanged,
+    ValueChanged<String> onChanged, {
+    required double width,
+  }
   ) => SizedBox(
-    width: 170,
+    width: width,
     child: DropdownButtonFormField<String>(
       isExpanded: true,
       initialValue: value,

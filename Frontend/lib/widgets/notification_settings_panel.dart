@@ -183,7 +183,10 @@ class _NotificationSettingsPanelState extends State<NotificationSettingsPanel> {
             subtitle: Text(
               'Silenciar alertas comuns das ${_value.quietStart} às ${_value.quietEnd}.',
             ),
-            secondary: const Icon(Icons.bedtime_outlined),
+            secondary: _NotificationSettingIcon(
+              icon: Icons.bedtime_outlined,
+              enabled: _value.quietEnabled,
+            ),
           ),
           if (_value.quietEnabled) ...[
             const SizedBox(height: 8),
@@ -246,7 +249,10 @@ class _NotificationSettingsPanelState extends State<NotificationSettingsPanel> {
             subtitle: Text(
               'Resumo dos itens importantes às ${_value.dailySummaryTime}.',
             ),
-            secondary: const Icon(Icons.today_outlined),
+            secondary: _NotificationSettingIcon(
+              icon: Icons.today_outlined,
+              enabled: _value.dailySummary,
+            ),
           ),
           if (_value.dailySummary)
             Align(
@@ -331,6 +337,31 @@ class _NotificationStateBadge extends StatelessWidget {
         enabled ? 'Ativo' : 'Inativo',
         style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w800),
       ),
+    );
+  }
+}
+
+class _NotificationSettingIcon extends StatelessWidget {
+  const _NotificationSettingIcon({required this.icon, required this.enabled});
+
+  final IconData icon;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final color = enabled
+        ? (dark ? const Color(0xFF86EFAC) : const Color(0xFF15803D))
+        : (dark ? const Color(0xFFFCA5A5) : const Color(0xFFDC2626));
+    return Container(
+      width: 42,
+      height: 42,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: .12),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Icon(icon, color: color, size: 22),
     );
   }
 }

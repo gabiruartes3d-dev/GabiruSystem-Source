@@ -1089,41 +1089,50 @@ class _MobileNavigationBar extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => SafeArea(
-    top: false,
-    child: NavigationBar(
-      selectedIndex: _selectedIndex,
-      onDestinationSelected: (index) => onSelect(_labels[index]),
-      labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-      destinations: const [
-        NavigationDestination(
-          icon: Icon(Icons.home_outlined),
-          selectedIcon: Icon(Icons.home),
-          label: 'Início',
+  Widget build(BuildContext context) {
+    final background = Theme.of(context).colorScheme.surfaceContainer;
+    // Em Android com navegação por gestos, a área segura inferior é desenhada
+    // pelo Flutter. Mantê-la no mesmo Container evita a faixa branca abaixo.
+    return Container(
+      color: background,
+      child: SafeArea(
+        top: false,
+        child: NavigationBar(
+          backgroundColor: background,
+          selectedIndex: _selectedIndex,
+          onDestinationSelected: (index) => onSelect(_labels[index]),
+          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.home_outlined),
+              selectedIcon: Icon(Icons.home),
+              label: 'Início',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.precision_manufacturing_outlined),
+              selectedIcon: Icon(Icons.precision_manufacturing),
+              label: 'Produção',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.account_balance_wallet_outlined),
+              selectedIcon: Icon(Icons.account_balance_wallet),
+              label: 'Financeiro',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.people_outline),
+              selectedIcon: Icon(Icons.people),
+              label: 'Clientes',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.more_horiz),
+              selectedIcon: Icon(Icons.more),
+              label: 'Mais',
+            ),
+          ],
         ),
-        NavigationDestination(
-          icon: Icon(Icons.precision_manufacturing_outlined),
-          selectedIcon: Icon(Icons.precision_manufacturing),
-          label: 'Produção',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.account_balance_wallet_outlined),
-          selectedIcon: Icon(Icons.account_balance_wallet),
-          label: 'Financeiro',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.people_outline),
-          selectedIcon: Icon(Icons.people),
-          label: 'Clientes',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.more_horiz),
-          selectedIcon: Icon(Icons.more),
-          label: 'Mais',
-        ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }
 
 class _Sidebar extends StatefulWidget {

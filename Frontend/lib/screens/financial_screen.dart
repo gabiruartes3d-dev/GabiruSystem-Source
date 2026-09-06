@@ -99,6 +99,18 @@ class _FinancialScreenState extends State<FinancialScreen> {
     return result;
   }
 
+  String get _activeFiltersDescription {
+    final filters = <String>[
+      if (_period != 'all')
+        'Período: ${_period == 'today' ? 'Hoje' : _period.replaceAll('d', ' dias')}',
+      if (_type.isNotEmpty)
+        'Tipo: ${_type == 'receivable' ? 'A receber' : 'A pagar'}',
+      if (_status.isNotEmpty) 'Situação: ${_financialStatus(_status).$1}',
+      if (_category.isNotEmpty) 'Categoria: $_category',
+    ];
+    return filters.isEmpty ? 'Exibindo todos os lançamentos.' : filters.join('  •  ');
+  }
+
   List<_MonthlyFinancialSummary> get _monthlySummary {
     final today = DateTime.now();
     final buckets = <String, _MonthlyFinancialSummary>{
@@ -370,71 +382,111 @@ class _FinancialScreenState extends State<FinancialScreen> {
                     const SizedBox(height: 18),
                     _MonthlyFinancialOverview(items: _monthlySummary),
                     const SizedBox(height: 18),
-                    Wrap(
-                      spacing: 4,
-                      children:
-                          const [
-                                ('all', 'Todos'),
-                                ('today', 'Hoje'),
-                                ('7d', '7 dias'),
-                                ('30d', '30 dias'),
-                              ]
-                              .map(
-                                (e) => _period == e.$1
-                                    ? FilledButton(
-                                        onPressed: () =>
-                                            setState(() => _period = e.$1),
-                                        child: Text(e.$2),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Row(
+                              children: [
+                                Icon(Icons.filter_list_outlined, size: 20),
+                                SizedBox(width: 8),
+                                Text(
+                                  'Filtros de lançamentos',
+                                  style: TextStyle(fontWeight: FontWeight.w700),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              'Período de vencimento',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Wrap(
+                              spacing: 4,
+                              children:
+                                  const [
+                                        ('all', 'Todos os períodos'),
+                                        ('today', 'Vence hoje'),
+                                        ('7d', 'Próximos 7 dias'),
+                                        ('30d', 'Próximos 30 dias'),
+                                      ]
+                                      .map(
+                                        (e) => _period == e.$1
+                                            ? FilledButton(
+                                                onPressed: () =>
+                                                    setState(() => _period = e.$1),
+                                                child: Text(e.$2),
+                                              )
+                                            : TextButton(
+                                                onPressed: () =>
+                                                    setState(() => _period = e.$1),
+                                                child: Text(e.$2),
+                                              ),
                                       )
-                                    : TextButton(
-                                        onPressed: () =>
-                                            setState(() => _period = e.$1),
-                                        child: Text(e.$2),
-                                      ),
-                              )
-                              .toList(),
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        SizedBox(
-                          width: 250,
-                          child: AppSearchField(
-                            controller: _search,
-                            hintText: 'Buscar lançamentos...',
-                          ),
+                                      .toList(),
+                            ),
+                            const SizedBox(height: 12),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                SizedBox(
+                                  width: 250,
+                                  child: AppSearchField(
+                                    controller: _search,
+                                    hintText: 'Buscar descrição ou cliente...',
+                                  ),
+                                ),
+                                _select('Tipo do lançamento', _type, const {
+                                  '': 'Todos os tipos',
+                                  'receivable': 'Conta a receber',
+                                  'payable': 'Conta a pagar',
+                                }, (v) => setState(() => _type = v)),
+                                _select('Situação do pagamento', _status, const {
+                                  '': 'Todas as situações',
+                                  'pending': 'Pendente',
+                                  'paid': 'Pago',
+                                  'overdue': 'Vencido',
+                                  'cancelled': 'Cancelado',
+                                }, (v) => setState(() => _status = v)),
+                                _select('Categoria', _category, {
+                                  '': 'Todas as categorias',
+                                  ...{
+                                    for (final c
+                                        in _items
+                                            .map(
+                                              (e) =>
+                                                  e['category']?.toString() ?? '',
+                                            )
+                                            .where((e) => e.isNotEmpty)
+                                            .toSet())
+                                      c: c,
+                                  },
+                                }, (v) => setState(() => _category = v)),
+                                _select('Ordenar lançamentos', _sort, const {
+                                  'due': 'Por vencimento',
+                                  'value': 'Do maior valor',
+                                  'recent': 'Mais recentes primeiro',
+                                }, (v) => setState(() => _sort = v)),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              _activeFiltersDescription,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                         ),
-                        _select('Tipo', _type, const {
-                          '': 'Todos os tipos',
-                          'receivable': 'A Receber',
-                          'payable': 'A Pagar',
-                        }, (v) => setState(() => _type = v)),
-                        _select('Status', _status, const {
-                          '': 'Todos os status',
-                          'pending': 'Pendente',
-                          'paid': 'Pago',
-                          'overdue': 'Vencido',
-                          'cancelled': 'Cancelado',
-                        }, (v) => setState(() => _status = v)),
-                        _select('Categoria', _category, {
-                          '': 'Todas as categorias',
-                          ...{
-                            for (final c
-                                in _items
-                                    .map((e) => e['category']?.toString() ?? '')
-                                    .where((e) => e.isNotEmpty)
-                                    .toSet())
-                              c: c,
-                          },
-                        }, (v) => setState(() => _category = v)),
-                        _select('Ordenar', _sort, const {
-                          'due': 'Vencimento',
-                          'value': 'Maior valor',
-                          'recent': 'Mais recentes',
-                        }, (v) => setState(() => _sort = v)),
-                      ],
+                      ),
                     ),
                     const SizedBox(height: 14),
                     if (_loading)
@@ -478,7 +530,7 @@ class _FinancialScreenState extends State<FinancialScreen> {
     child: DropdownButtonFormField<String>(
       isExpanded: true,
       initialValue: value,
-      decoration: InputDecoration(hintText: label),
+      decoration: InputDecoration(labelText: label),
       items: items.entries
           .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
           .toList(),

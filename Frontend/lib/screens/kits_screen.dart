@@ -62,7 +62,11 @@ class _KitsScreenState extends State<KitsScreen> {
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
-      if (mounted) setState(() { _loading = false; _hasLoaded = true; });
+      if (mounted)
+        setState(() {
+          _loading = false;
+          _hasLoaded = true;
+        });
     }
   }
 
@@ -165,6 +169,9 @@ class _KitsScreenState extends State<KitsScreen> {
 
   void _details(Map<String, dynamic> kit) {
     final items = resolvedProductKitItems(kit, _products);
+    final referenceValue = productKitReferenceValue(kit, _products);
+    final finalPrice = productKitSalePrice(kit, _products);
+    final customPrice = productKitCustomSalePrice(kit);
     showDialog<void>(
       context: context,
       builder: (context) => LegacyModalShell(
@@ -222,12 +229,14 @@ class _KitsScreenState extends State<KitsScreen> {
             const SizedBox(height: 18),
             _KitSummary(
               cost: productKitCost(kit, _products),
-              price: productKitSalePrice(kit, _products),
+              referencePrice: referenceValue,
+              price: finalPrice,
               margin: markupPercentage(
                 productKitCost(kit, _products),
-                productKitSalePrice(kit, _products),
+                finalPrice,
               ),
               available: productKitAvailableQuantity(kit, _products),
+              usesCustomPrice: customPrice != null,
             ),
           ],
         ),
@@ -588,6 +597,7 @@ class _ProductKitDialogState extends State<ProductKitDialog> {
   final _name = TextEditingController();
   final _sku = TextEditingController();
   final _description = TextEditingController();
+  final _customSalePrice = TextEditingController();
   late List<Map<String, dynamic>> _items;
   String _selectedProductId = '';
   bool _active = true;
@@ -599,13 +609,17 @@ class _ProductKitDialogState extends State<ProductKitDialog> {
     _name.text = initial['name']?.toString() ?? '';
     _sku.text = initial['sku']?.toString() ?? '';
     _description.text = initial['description']?.toString() ?? '';
+    final customPrice = productKitCustomSalePrice(initial);
+    _customSalePrice.text = customPrice == null
+        ? ''
+        : customPrice.toStringAsFixed(2).replaceAll('.', ',');
     _active = initial['active'] != false;
     _items = resolvedProductKitItems(initial, widget.products);
   }
 
   @override
   void dispose() {
-    for (final controller in [_name, _sku, _description]) {
+    for (final controller in [_name, _sku, _description, _customSalePrice]) {
       controller.dispose();
     }
     super.dispose();
@@ -626,6 +640,13 @@ class _ProductKitDialogState extends State<ProductKitDialog> {
           total + asDouble(item['quantity']) * asDouble(item['unit_price']),
     ),
   );
+
+  double? get _finalPriceOverride {
+    final value = tryParseLocalizedNumber(_customSalePrice.text);
+    return value == null || value <= 0 ? null : round2(value);
+  }
+
+  double get _finalPrice => _finalPriceOverride ?? _salePrice;
 
   void _addProduct(Map<String, dynamic> product) {
     final existing = _items.indexWhere(
@@ -675,7 +696,7 @@ class _ProductKitDialogState extends State<ProductKitDialog> {
       showError(context, 'Adicione pelo menos um produto ao kit.');
       return;
     }
-    final suggestedPrice = _salePrice;
+    final suggestedPrice = _finalPrice;
     if (suggestedPrice <= 0) {
       showError(context, 'Informe um preço de venda válido.');
       return;
@@ -707,8 +728,9 @@ class _ProductKitDialogState extends State<ProductKitDialog> {
         (total, item) => total + asDouble(item['quantity']).toInt(),
       ),
       'total_production_cost': _cost,
-      'reference_products_value': suggestedPrice,
+      'reference_products_value': _salePrice,
       'suggested_price': round2(suggestedPrice),
+      'custom_sale_price': _finalPriceOverride,
       'margin_percent': round2(markupPercentage(_cost, suggestedPrice)),
       'image_url': firstImage ?? '',
       'active': _active,
@@ -930,8 +952,9 @@ class _ProductKitDialogState extends State<ProductKitDialog> {
               children: [
                 _KitSummary(
                   cost: _cost,
-                  price: _salePrice,
-                  margin: markupPercentage(_cost, _salePrice),
+                  referencePrice: _salePrice,
+                  price: _finalPrice,
+                  margin: markupPercentage(_cost, _finalPrice),
                   available: _items.isEmpty
                       ? 0
                       : _items
@@ -949,6 +972,25 @@ class _ProductKitDialogState extends State<ProductKitDialog> {
                                   .floor();
                             })
                             .reduce(math.min),
+                  usesCustomPrice: _finalPriceOverride != null,
+                ),
+                const SizedBox(height: 8),
+                LabeledField(
+                  label: 'Preço final do kit (opcional)',
+                  helper:
+                      'Se preenchido, substitui a soma dos preços individuais na venda do kit.',
+                  child: MoneyField(
+                    controller: _customSalePrice,
+                    labelText: 'Usar valor diferente da soma',
+                    onChanged: (_) => setState(() {}),
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) return null;
+                      final parsed = tryParseLocalizedNumber(value);
+                      return parsed == null || parsed <= 0
+                          ? 'Informe um valor maior que zero ou deixe em branco.'
+                          : null;
+                    },
+                  ),
                 ),
                 const SizedBox(height: 8),
                 SwitchListTile.adaptive(
@@ -972,15 +1014,22 @@ class _ProductKitDialogState extends State<ProductKitDialog> {
 class _KitSummary extends StatelessWidget {
   const _KitSummary({
     required this.cost,
+    required this.referencePrice,
     required this.price,
     required this.margin,
     required this.available,
+    this.usesCustomPrice = false,
   });
 
   final double cost;
+  final double referencePrice;
   final double price;
   final double margin;
   final int available;
+  final bool usesCustomPrice;
+
+  double get _difference => round2(price - referencePrice);
+  double get _profit => round2(price - cost);
 
   @override
   Widget build(BuildContext context) => Container(
@@ -995,7 +1044,13 @@ class _KitSummary extends StatelessWidget {
       runSpacing: 12,
       children: [
         _SummaryValue('Custo do kit', formatMoney(cost)),
-        _SummaryValue('Venda do kit', formatMoney(price)),
+        _SummaryValue('Soma dos produtos', formatMoney(referencePrice)),
+        _SummaryValue(
+          usesCustomPrice ? 'Venda definida' : 'Venda do kit',
+          formatMoney(price),
+        ),
+        _SummaryValue('Diferença da soma', formatMoney(_difference)),
+        _SummaryValue('Lucro estimado', formatMoney(_profit)),
         _SummaryValue('Margem', '${formatNumber(margin)}%'),
         _SummaryValue('Disponibilidade', '$available kits'),
       ],

@@ -52,6 +52,14 @@ double productKitCost(
 double productKitSalePrice(
   Map<String, dynamic> kit,
   List<Map<String, dynamic>> products,
+) {
+  final customPrice = productKitCustomSalePrice(kit);
+  return customPrice ?? productKitReferenceValue(kit, products);
+}
+
+double productKitReferenceValue(
+  Map<String, dynamic> kit,
+  List<Map<String, dynamic>> products,
 ) => round2(
   resolvedProductKitItems(kit, products).fold<double>(
     0,
@@ -60,10 +68,10 @@ double productKitSalePrice(
   ),
 );
 
-double productKitReferenceValue(
-  Map<String, dynamic> kit,
-  List<Map<String, dynamic>> products,
-) => productKitSalePrice(kit, products);
+double? productKitCustomSalePrice(Map<String, dynamic> kit) {
+  final value = tryParseLocalizedNumber(kit['custom_sale_price']);
+  return value == null || value <= 0 ? null : round2(value);
+}
 
 int productKitAvailableQuantity(
   Map<String, dynamic> kit,
@@ -104,6 +112,7 @@ Map<String, dynamic> productKitCatalogItem(
 ) {
   final cost = productKitCost(kit, products);
   final salePrice = productKitSalePrice(kit, products);
+  final referenceValue = productKitReferenceValue(kit, products);
   final items = resolvedProductKitItems(kit, products);
   return {
     ...kit,
@@ -111,8 +120,9 @@ Map<String, dynamic> productKitCatalogItem(
     'item_type': 'kit',
     'is_kit': true,
     'total_production_cost': cost,
-    'reference_products_value': salePrice,
+    'reference_products_value': referenceValue,
     'suggested_price': salePrice,
+    'custom_sale_price': productKitCustomSalePrice(kit),
     'margin_percent': round2(markupPercentage(cost, salePrice)),
     'stock_quantity': productKitAvailableQuantity(kit, products),
   };

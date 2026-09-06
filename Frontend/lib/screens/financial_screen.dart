@@ -151,7 +151,33 @@ class _FinancialScreenState extends State<FinancialScreen> {
     if (values == null || !mounted) return;
     try {
       if (item == null) {
-        await widget.api.createEntity('FinancialEntry', values);
+        final installments = asDouble(values['installments']).toInt().clamp(1, 120);
+        final dueDate = DateTime.tryParse(values['due_date']?.toString() ?? '');
+        if (installments > 1 && dueDate == null) {
+          showError(context, 'Selecione a data da primeira parcela.');
+          return;
+        }
+        if (installments > 1) {
+          final totalCents = (asDouble(values['value']) * 100).round();
+          final baseCents = totalCents ~/ installments;
+          final remainderCents = totalCents % installments;
+          final group = 'PARC-${DateTime.now().microsecondsSinceEpoch}';
+          for (var index = 0; index < installments; index++) {
+            final amountCents = baseCents + (index < remainderCents ? 1 : 0);
+            final installmentDueDate = _addMonthsKeepingDay(dueDate!, index);
+            await widget.api.createEntity('FinancialEntry', {
+              ...values,
+              'description': '${values['description']} (${index + 1}/$installments)',
+              'value': amountCents / 100,
+              'due_date': installmentDueDate.toIso8601String().substring(0, 10),
+              'installment_group': group,
+              'installment_number': index + 1,
+              'installments': installments,
+            });
+          }
+        } else {
+          await widget.api.createEntity('FinancialEntry', values);
+        }
       } else {
         await widget.api.updateEntity(
           'FinancialEntry',
@@ -159,7 +185,15 @@ class _FinancialScreenState extends State<FinancialScreen> {
           values,
         );
       }
-      if (mounted) showSuccess(context, 'Entrada financeira salva.');
+      if (mounted) {
+        final count = asDouble(values['installments']).toInt();
+        showSuccess(
+          context,
+          count > 1
+              ? '$count parcelas foram criadas e distribuídas nos próximos meses.'
+              : 'Lançamento financeiro salvo.',
+        );
+      }
       await _load();
     } catch (error) {
       if (mounted) showError(context, error);
@@ -649,6 +683,13 @@ class _FinancialScreenState extends State<FinancialScreen> {
                     icon: Icons.check_circle_outline,
                     color: Colors.green,
                   ),
+                if (asDouble(item['installments']) > 1)
+                  _FinancialTag(
+                    label:
+                        'Parcela ${asDouble(item['installment_number']).toInt().clamp(1, 999)}/${asDouble(item['installments']).toInt()}',
+                    icon: Icons.splitscreen_outlined,
+                    color: Colors.deepPurple,
+                  ),
               ],
             ),
             const SizedBox(height: 12),
@@ -665,6 +706,16 @@ class _FinancialScreenState extends State<FinancialScreen> {
       ),
     );
   }
+}
+
+DateTime _addMonthsKeepingDay(DateTime date, int monthsToAdd) {
+  final monthStart = DateTime(date.year, date.month + monthsToAdd, 1);
+  final lastDay = DateTime(monthStart.year, monthStart.month + 1, 0).day;
+  return DateTime(
+    monthStart.year,
+    monthStart.month,
+    date.day.clamp(1, lastDay) as int,
+  );
 }
 
 (String, IconData, Color) _financialStatus(String status) => switch (status) {
@@ -933,6 +984,12 @@ class _FinancialDialogState extends State<_FinancialDialog> {
 
   void _save() {
     if (_description.text.trim().isEmpty || asDouble(_value.text) <= 0) return;
+    if (_parcel && DateTime.tryParse(_due.text) == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Selecione a data da primeira parcela.')),
+      );
+      return;
+    }
     Navigator.pop(context, {
       'type': _type,
       'description': _description.text.trim(),
@@ -1062,18 +1119,37 @@ class _FinancialDialogState extends State<_FinancialDialog> {
         const SizedBox(height: 12),
         CheckboxListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('Parcelar', style: TextStyle(fontSize: 14)),
+          title: const Text('Conta parcelada', style: TextStyle(fontSize: 14)),
+          subtitle: Text(
+            widget.initial == null
+                ? 'O valor total será dividido automaticamente por mês.'
+                : 'As parcelas já criadas são alteradas individualmente.',
+            style: const TextStyle(fontSize: 12),
+          ),
           value: _parcel,
-          onChanged: (v) => setState(() => _parcel = v ?? false),
+          onChanged: widget.initial == null
+              ? (v) => setState(() => _parcel = v ?? false)
+              : null,
         ),
         if (_parcel)
           LabeledField(
-            label: 'Número de parcelas',
+            label: 'Quantidade de parcelas',
             child: TextField(
               controller: _installments,
               keyboardType: TextInputType.number,
+              readOnly: widget.initial != null,
             ),
           ),
+        if (_parcel && widget.initial == null) ...[
+          const SizedBox(height: 8),
+          Text(
+            'Exemplo: R\$ 300,00 em 3 parcelas cria 3 lançamentos de R\$ 100,00, cada um no seu mês.',
+            style: TextStyle(
+              fontSize: 12,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
         const SizedBox(height: 15),
         LabeledField(
           label: 'Observações (Opcional)',

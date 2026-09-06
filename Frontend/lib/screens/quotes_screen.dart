@@ -36,6 +36,7 @@ class _QuotesScreenState extends State<QuotesScreen> {
   List<Map<String, dynamic>> _fees = [];
   List<Map<String, dynamic>> _companies = [];
   bool _loading = true;
+  bool _hasLoaded = false;
   String _status = '';
   String _sort = 'recent';
 
@@ -55,7 +56,7 @@ class _QuotesScreenState extends State<QuotesScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    if (!_hasLoaded) setState(() => _loading = true);
     try {
       final result = await Future.wait([
         widget.api.list('Quote'),
@@ -79,7 +80,7 @@ class _QuotesScreenState extends State<QuotesScreen> {
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() { _loading = false; _hasLoaded = true; });
     }
   }
 

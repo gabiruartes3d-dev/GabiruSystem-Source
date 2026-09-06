@@ -27,6 +27,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     'Margem Real',
   ];
   bool _loading = true;
+  bool _hasLoaded = false;
   int _tab = 0;
   List<Map<String, dynamic>> _orders = [],
       _financial = [],
@@ -39,7 +40,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    if (!_hasLoaded) setState(() => _loading = true);
     try {
       final r = await Future.wait([
         widget.api.list('Order'),
@@ -58,7 +59,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() { _loading = false; _hasLoaded = true; });
     }
   }
 

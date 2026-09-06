@@ -518,6 +518,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) => ListView(
+    // Keeps the current scroll position when a setting changes and the
+    // controller notifies the application tree.
+    key: const PageStorageKey('settings-scroll'),
     padding: const EdgeInsets.all(24),
     children: [
       Text(

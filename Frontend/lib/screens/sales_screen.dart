@@ -30,6 +30,7 @@ class _SalesScreenState extends State<SalesScreen> {
   List<Map<String, dynamic>> _products = [];
   List<Map<String, dynamic>> _clients = [];
   bool _loading = true;
+  bool _hasLoaded = false;
   String _period = '30d';
 
   @override
@@ -51,7 +52,7 @@ class _SalesScreenState extends State<SalesScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    if (!_hasLoaded) setState(() => _loading = true);
     try {
       final result = await Future.wait([
         widget.api.list('Order'),
@@ -69,7 +70,7 @@ class _SalesScreenState extends State<SalesScreen> {
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() { _loading = false; _hasLoaded = true; });
     }
   }
 

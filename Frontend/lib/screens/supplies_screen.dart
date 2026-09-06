@@ -19,6 +19,7 @@ class _SuppliesScreenState extends State<SuppliesScreen> {
   final _search = TextEditingController();
   List<Map<String, dynamic>> _items = [];
   bool _loading = true;
+  bool _hasLoaded = false;
   String _category = '', _status = '';
   @override
   void initState() {
@@ -35,14 +36,14 @@ class _SuppliesScreenState extends State<SuppliesScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    if (!_hasLoaded) setState(() => _loading = true);
     try {
       final items = await widget.api.list('Supply');
       if (mounted) setState(() => _items = items);
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() { _loading = false; _hasLoaded = true; });
     }
   }
 

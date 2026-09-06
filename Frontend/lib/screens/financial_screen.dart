@@ -21,6 +21,7 @@ class _FinancialScreenState extends State<FinancialScreen> {
   List<Map<String, dynamic>> _items = [];
   List<Map<String, dynamic>> _clients = [];
   bool _loading = true;
+  bool _hasLoaded = false;
   bool _showSales = false;
   late DateTime _referenceMonth;
   String _type = '',
@@ -44,7 +45,7 @@ class _FinancialScreenState extends State<FinancialScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    if (!_hasLoaded) setState(() => _loading = true);
     try {
       final result = await Future.wait([
         widget.api.list('FinancialEntry'),
@@ -59,7 +60,7 @@ class _FinancialScreenState extends State<FinancialScreen> {
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() { _loading = false; _hasLoaded = true; });
     }
   }
 

@@ -31,6 +31,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
   List<Map<String, dynamic>> _supplies = [];
   Map<String, dynamic> _company = {};
   bool _loading = true;
+  bool _hasLoaded = false;
   String _category = '';
   String _sort = 'recent';
 
@@ -48,7 +49,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    if (!_hasLoaded) setState(() => _loading = true);
     try {
       final result = await Future.wait([
         widget.api.list('Product'),
@@ -71,7 +72,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() { _loading = false; _hasLoaded = true; });
     }
   }
 

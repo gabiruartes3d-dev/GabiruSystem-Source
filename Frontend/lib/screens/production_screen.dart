@@ -25,6 +25,7 @@ class _ProductionScreenState extends State<ProductionScreen> {
   List<Map<String, dynamic>> _equipments = [];
   List<Map<String, dynamic>> _clients = [];
   bool _loading = true;
+  bool _hasLoaded = false;
   String _client = '';
   String _status = '';
   String _deadline = '';
@@ -44,7 +45,7 @@ class _ProductionScreenState extends State<ProductionScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    if (!_hasLoaded) setState(() => _loading = true);
     try {
       final result = await Future.wait([
         widget.api.list('Order'),
@@ -63,7 +64,7 @@ class _ProductionScreenState extends State<ProductionScreen> {
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() { _loading = false; _hasLoaded = true; });
     }
   }
 

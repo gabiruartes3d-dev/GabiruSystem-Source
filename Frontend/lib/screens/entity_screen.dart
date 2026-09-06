@@ -33,6 +33,7 @@ class _EntityScreenState extends State<EntityScreen> {
   final _search = TextEditingController();
   List<Map<String, dynamic>> _items = [];
   bool _loading = true;
+  bool _hasLoaded = false;
 
   @override
   void initState() {
@@ -58,7 +59,9 @@ class _EntityScreenState extends State<EntityScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    // Preserve the current list during background synchronization. Showing a
+    // full-page loader after every save made the screen appear to restart.
+    if (!_hasLoaded) setState(() => _loading = true);
     try {
       final items = await widget.api.list(
         widget.config.entity,
@@ -68,7 +71,7 @@ class _EntityScreenState extends State<EntityScreen> {
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() { _loading = false; _hasLoaded = true; });
     }
   }
 

@@ -26,6 +26,7 @@ class _KitsScreenState extends State<KitsScreen> {
   List<Map<String, dynamic>> _kits = [];
   List<Map<String, dynamic>> _products = [];
   bool _loading = true;
+  bool _hasLoaded = false;
   String _sort = 'recent';
 
   @override
@@ -47,7 +48,7 @@ class _KitsScreenState extends State<KitsScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    if (!_hasLoaded) setState(() => _loading = true);
     try {
       final result = await Future.wait([
         widget.api.list('ProductKit'),
@@ -61,7 +62,7 @@ class _KitsScreenState extends State<KitsScreen> {
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() { _loading = false; _hasLoaded = true; });
     }
   }
 

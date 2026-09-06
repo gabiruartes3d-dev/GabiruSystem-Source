@@ -30,6 +30,7 @@ class _SaasPanelScreenState extends State<SaasPanelScreen> {
   final _search = TextEditingController();
   List<Map<String, dynamic>> _companies = [];
   bool _loading = true;
+  bool _hasLoaded = false;
   @override
   void initState() {
     super.initState();
@@ -45,14 +46,14 @@ class _SaasPanelScreenState extends State<SaasPanelScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    if (!_hasLoaded) setState(() => _loading = true);
     try {
       final items = await widget.api.list('Company');
       if (mounted) setState(() => _companies = items);
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() { _loading = false; _hasLoaded = true; });
     }
   }
 

@@ -15,6 +15,7 @@ class SaasPlanPricingPanel extends StatefulWidget {
 
 class _SaasPlanPricingPanelState extends State<SaasPlanPricingPanel> {
   var _loading = true;
+  var _hasLoaded = false;
   List<Map<String, dynamic>> _records = [];
 
   @override
@@ -24,13 +25,14 @@ class _SaasPlanPricingPanelState extends State<SaasPlanPricingPanel> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    // The price list must remain visible while a saved plan is being synced.
+    if (!_hasLoaded) setState(() => _loading = true);
     try {
       _records = await widget.api.list('SubscriptionPlan');
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() { _loading = false; _hasLoaded = true; });
     }
   }
 

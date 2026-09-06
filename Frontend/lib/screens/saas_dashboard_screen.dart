@@ -23,6 +23,7 @@ class _SaasDashboardScreenState extends State<SaasDashboardScreen> {
     for (final entry in PlanCatalog.all.entries) entry.key: entry.value.name,
   };
   bool _loading = true;
+  bool _hasLoaded = false;
   List<Map<String, dynamic>> _companies = [];
   @override
   void initState() {
@@ -31,14 +32,14 @@ class _SaasDashboardScreenState extends State<SaasDashboardScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    if (!_hasLoaded) setState(() => _loading = true);
     try {
       final items = await widget.api.list('Company');
       if (mounted) setState(() => _companies = items);
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() { _loading = false; _hasLoaded = true; });
     }
   }
 

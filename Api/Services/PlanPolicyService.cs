@@ -112,7 +112,6 @@ public static class PlanCatalog
     {
         "CustomerOrder" or "Order" => PlanFeatures.Orders,
         "ProductionOrder" or "MaintenanceTask" => PlanFeatures.Production,
-        "FinancialEntry" => PlanFeatures.Financial,
         "Vendor" => PlanFeatures.Vendors,
         "ProductKit" => PlanFeatures.Kits,
         "MarketplaceFee" => PlanFeatures.Marketplace,
@@ -212,7 +211,6 @@ public sealed class PlanPolicyService(MongoDbContext db)
         "Order" => "vendas",
         "ProductionOrder" => "ordens de produção",
         "MaintenanceTask" => "manutenções",
-        "FinancialEntry" => "lançamentos financeiros",
         "Vendor" => "vendedores",
         "ProductKit" => "kits",
         "MarketplaceFee" => "taxas de marketplace",

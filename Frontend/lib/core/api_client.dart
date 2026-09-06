@@ -552,7 +552,6 @@ class ApiClient extends ChangeNotifier {
       '_pending_sync': _dataMode == DataMode.onlineSync,
     };
     await local.put(entity, localRecord);
-    if (entity == 'Order') await _syncCreditFinancialEntryLocally(localRecord);
     if (_dataMode == DataMode.localOnly) return localRecord;
     final operation = _newOperation(
       type: 'create',
@@ -581,7 +580,6 @@ class ApiClient extends ChangeNotifier {
       '_pending_sync': _dataMode == DataMode.onlineSync,
     };
     await local.put(entity, localRecord);
-    if (entity == 'Order') await _syncCreditFinancialEntryLocally(localRecord);
     if (_dataMode == DataMode.localOnly) return localRecord;
     final operation = _newOperation(
       type: 'update',
@@ -598,9 +596,6 @@ class ApiClient extends ChangeNotifier {
   Future<void> deleteEntity(String entity, String id) async {
     final previous = local.get(entity, id);
     await local.remove(entity, id);
-    if (entity == 'Order') {
-      await local.remove('FinancialEntry', 'sale-credit-$id');
-    }
     if (_dataMode == DataMode.localOnly) return;
     final operation = _newOperation(
       type: 'delete',

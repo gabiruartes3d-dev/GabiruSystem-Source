@@ -18,6 +18,8 @@ public sealed class EntityService(MongoDbContext db, PlanPolicyService planPolic
         ["EnergyConfig"] = "EnergyConfig",
         ["Equipment"] = "Equipment",
         ["Filament"] = "Filament",
+        // Mantido para que instalações antigas não falhem durante a atualização.
+        // A versão atual não cria nem expõe lançamentos no menu.
         ["FinancialEntry"] = "FinancialEntry",
         ["FixedCost"] = "FixedCost",
         ["InventoryItem"] = "InventoryItem",
@@ -89,6 +91,8 @@ public sealed class EntityService(MongoDbContext db, PlanPolicyService planPolic
     {
         if (entityName == "AuditLog")
             throw new UnauthorizedAccessException("Registros de auditoria são criados somente pelo sistema.");
+        if (entityName == "FinancialEntry")
+            throw new InvalidOperationException("Lançamentos financeiros foram removidos do Gabiru System.");
         var requestedId = input["id"]?.ToString();
         var clientMutationId = input["_client_mutation_id"]?.ToString();
         if (!string.IsNullOrWhiteSpace(clientMutationId))
@@ -98,8 +102,6 @@ public sealed class EntityService(MongoDbContext db, PlanPolicyService planPolic
                 .FirstOrDefaultAsync(cancellationToken);
             if (existing is not null && CanRead(existing, user))
             {
-                if (entityName == "Order")
-                    await SyncCreditFinancialEntryAsync(existing, ParseData(existing), user, cancellationToken);
                 return ToResponse(existing);
             }
         }
@@ -153,8 +155,6 @@ public sealed class EntityService(MongoDbContext db, PlanPolicyService planPolic
         record.DataJson = data.ToJsonString();
         await db.EntityRecords.InsertOneAsync(record, cancellationToken: cancellationToken);
         await WriteAuditAsync(record, "create", user, data, cancellationToken);
-        if (entityName == "Order")
-            await SyncCreditFinancialEntryAsync(record, data, user, cancellationToken);
         return ToResponse(record);
     }
 
@@ -223,8 +223,6 @@ public sealed class EntityService(MongoDbContext db, PlanPolicyService planPolic
         record.ClientMutationId = input["_client_mutation_id"]?.ToString() ?? record.ClientMutationId;
         await db.EntityRecords.ReplaceOneAsync(x => x.Id == record.Id, record, cancellationToken: cancellationToken);
         await WriteAuditAsync(record, "update", user, patch, cancellationToken);
-        if (entityName == "Order")
-            await SyncCreditFinancialEntryAsync(record, data, user, cancellationToken);
         return ToResponse(record);
     }
 
@@ -244,8 +242,6 @@ public sealed class EntityService(MongoDbContext db, PlanPolicyService planPolic
         record.Version++;
         await db.EntityRecords.ReplaceOneAsync(x => x.Id == record.Id, record, cancellationToken: cancellationToken);
         await WriteAuditAsync(record, "delete", user, snapshot, cancellationToken);
-        if (entityName == "Order")
-            await SyncCreditFinancialEntryAsync(record, snapshot, user, cancellationToken);
         return true;
     }
 
@@ -353,87 +349,6 @@ public sealed class EntityService(MongoDbContext db, PlanPolicyService planPolic
             UpdatedDate = now,
             DataJson = data.ToJsonString()
         }, cancellationToken: cancellationToken);
-    }
-
-    private async Task SyncCreditFinancialEntryAsync(
-        EntityRecord order,
-        JsonObject orderData,
-        AppUser user,
-        CancellationToken cancellationToken)
-    {
-        var entryId = $"sale-credit-{order.Id}";
-        var existing = await db.EntityRecords
-            .Find(x => x.EntityName == "FinancialEntry" && x.Id == entryId)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (order.DeletedAt is not null || !IsCreditSale(orderData))
-        {
-            if (existing is null || existing.DeletedAt is not null) return;
-            var snapshot = ParseData(existing);
-            existing.DeletedAt = DateTime.UtcNow;
-            existing.UpdatedDate = existing.DeletedAt.Value;
-            existing.Version++;
-            await db.EntityRecords.ReplaceOneAsync(
-                x => x.Id == existing.Id,
-                existing,
-                cancellationToken: cancellationToken);
-            await WriteAuditAsync(existing, "delete", user, snapshot, cancellationToken);
-            return;
-        }
-
-        var current = existing is null ? new JsonObject() : ParseData(existing);
-        var status = existing?.DeletedAt is null
-            ? current["status"]?.ToString()
-            : null;
-        var paidDate = existing?.DeletedAt is null
-            ? current["paid_date"]?.DeepClone()
-            : null;
-        var orderNumber = orderData["order_number"]?.ToString();
-        var clientName = orderData["client_name"]?.ToString()?.Trim() ?? "Cliente";
-        var reference = string.IsNullOrWhiteSpace(orderNumber)
-            ? order.Id[..Math.Min(8, order.Id.Length)].ToUpperInvariant()
-            : orderNumber;
-        var data = new JsonObject
-        {
-            ["company_id"] = order.CompanyId,
-            ["type"] = "receivable",
-            ["description"] = $"Fiado - {clientName} - Venda {reference}",
-            ["category"] = "Venda",
-            ["value"] = CreditSaleTotal(orderData),
-            ["due_date"] = orderData["credit_due_date"]?.ToString(),
-            ["status"] = string.IsNullOrWhiteSpace(status) ? "pending" : status,
-            ["payment_method"] = "fiado",
-            ["installments"] = 1,
-            ["order_id"] = order.Id,
-            ["client_id"] = orderData["client_id"]?.ToString(),
-            ["client_name"] = clientName,
-            ["client_phone"] = orderData["client_phone"]?.ToString(),
-            ["origin"] = "sale_credit"
-        };
-        if (paidDate is not null) data["paid_date"] = paidDate;
-
-        if (existing is not null && existing.DeletedAt is null && JsonNode.DeepEquals(current, data)) return;
-
-        var entry = existing ?? new EntityRecord
-        {
-            Id = entryId,
-            EntityName = "FinancialEntry",
-            CompanyId = order.CompanyId,
-            CreatedById = user.Id,
-            DataJson = "{}"
-        };
-        var action = existing is null || existing.DeletedAt is not null ? "create" : "update";
-        entry.CompanyId = order.CompanyId;
-        entry.DeletedAt = null;
-        entry.DataJson = data.ToJsonString();
-        entry.UpdatedDate = DateTime.UtcNow;
-        if (existing is not null) entry.Version++;
-        await db.EntityRecords.ReplaceOneAsync(
-            x => x.Id == entry.Id,
-            entry,
-            new ReplaceOptions { IsUpsert = true },
-            cancellationToken);
-        await WriteAuditAsync(entry, action, user, data, cancellationToken);
     }
 
     private static bool IsCreditSale(JsonObject data) =>

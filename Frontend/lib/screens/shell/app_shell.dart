@@ -20,7 +20,6 @@ import '../../widgets/sync_queue_dialog.dart';
 import '../dashboard_screen.dart';
 import '../categories_screen.dart';
 import '../entity_screen.dart';
-import '../financial_screen.dart';
 import '../kits_screen.dart';
 import '../marketplace_calculator_screen.dart';
 import '../marketplace_fees_screen.dart';
@@ -299,7 +298,9 @@ class _AppShellState extends State<AppShell> {
         'Gestão',
         'Financeiro',
         EntityCatalog.financial.icon,
-        () => FinancialScreen(api: api),
+        // Financeiro agora concentra a visão comercial. Os lançamentos
+        // avulsos deixam de aparecer como uma área paralela no menu.
+        () => SalesScreen(api: api),
         feature: PlanFeature.financial,
       ),
       _NavItem(

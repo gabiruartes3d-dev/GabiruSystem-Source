@@ -31,11 +31,13 @@ class _SalesScreenState extends State<SalesScreen> {
   List<Map<String, dynamic>> _clients = [];
   bool _loading = true;
   bool _hasLoaded = false;
-  String _period = '30d';
+  late DateTime _referenceMonth;
 
   @override
   void initState() {
     super.initState();
+    final now = DateTime.now();
+    _referenceMonth = DateTime(now.year, now.month);
     _search.addListener(_refresh);
     _load();
   }
@@ -77,7 +79,11 @@ class _SalesScreenState extends State<SalesScreen> {
   List<Map<String, dynamic>> get _visible {
     final query = _search.text.trim();
     return _orders.where((order) {
-      if (order['status'] != 'finished' || !saleOrderInPeriod(order, _period)) {
+      final date = saleOrderDate(order);
+      if (order['status'] != 'finished' ||
+          date == null ||
+          date.year != _referenceMonth.year ||
+          date.month != _referenceMonth.month) {
         return false;
       }
       if (query.isEmpty) return true;
@@ -91,6 +97,13 @@ class _SalesScreenState extends State<SalesScreen> {
       );
     }).toList();
   }
+
+  void _changeReferenceMonth(int offset) => setState(() {
+    _referenceMonth = DateTime(
+      _referenceMonth.year,
+      _referenceMonth.month + offset,
+    );
+  });
 
   Future<void> _register() => _openSale();
 
@@ -164,7 +177,7 @@ class _SalesScreenState extends State<SalesScreen> {
     final items = _visible;
     final totals = calculateSalesTotals(items);
     final top = _topProducts(items);
-    final chartBuckets = buildSalesChartBuckets(items, _period);
+    final chartBuckets = buildMonthlySalesChartBuckets(items, _referenceMonth);
     return LayoutBuilder(
       builder: (context, constraints) => RefreshIndicator(
         onRefresh: _load,
@@ -184,15 +197,6 @@ class _SalesScreenState extends State<SalesScreen> {
                       description:
                           'Acompanhe suas vendas e o desempenho comercial.',
                       actions: [
-                        if (widget.onShowFinancial != null)
-                          OutlinedButton.icon(
-                            onPressed: widget.onShowFinancial,
-                            icon: const Icon(
-                              Icons.account_balance_wallet_outlined,
-                              size: 18,
-                            ),
-                            label: const Text('Lançamentos'),
-                          ),
                         FilledButton.icon(
                           onPressed: _register,
                           icon: const Icon(Icons.add, size: 18),
@@ -213,7 +217,7 @@ class _SalesScreenState extends State<SalesScreen> {
                             hintText: 'Buscar cliente, telefone ou produto...',
                           ),
                         ),
-                        _periodButtons(),
+                        _monthNavigator(),
                       ],
                     ),
                     const SizedBox(height: 16),
@@ -403,7 +407,7 @@ class _SalesScreenState extends State<SalesScreen> {
         Padding(
           padding: const EdgeInsets.all(16),
           child: Text(
-            'Todas as Vendas (${items.length})',
+            'Vendas de ${_monthLabel(_referenceMonth)} (${items.length})',
             style: const TextStyle(fontWeight: FontWeight.w600),
           ),
         ),
@@ -457,32 +461,33 @@ class _SalesScreenState extends State<SalesScreen> {
     ),
   );
 
-  Widget _periodButtons() => Wrap(
-    spacing: 4,
-    children:
-        const [
-          ('today', 'Hoje'),
-          ('7d', '7 dias'),
-          ('30d', '30 dias'),
-          ('90d', '90 dias'),
-          ('all', 'Tudo'),
-        ].map((entry) {
-          final active = _period == entry.$1;
-          return active
-              ? FilledButton(
-                  onPressed: () => setState(() => _period = entry.$1),
-                  child: Text(entry.$2),
-                )
-              : TextButton(
-                  onPressed: () => setState(() => _period = entry.$1),
-                  child: Text(entry.$2),
-                );
-        }).toList(),
+  Widget _monthNavigator() => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      IconButton(
+        onPressed: () => _changeReferenceMonth(-1),
+        tooltip: 'Mês anterior',
+        icon: const Icon(Icons.chevron_left),
+      ),
+      TextButton.icon(
+        onPressed: () {
+          final now = DateTime.now();
+          setState(() => _referenceMonth = DateTime(now.year, now.month));
+        },
+        icon: const Icon(Icons.calendar_month_outlined, size: 18),
+        label: Text(_monthLabel(_referenceMonth)),
+      ),
+      IconButton(
+        onPressed: () => _changeReferenceMonth(1),
+        tooltip: 'Próximo mês',
+        icon: const Icon(Icons.chevron_right),
+      ),
+    ],
   );
 
   Widget _salesEvolutionChart(List<SalesChartBucket> buckets) => _chartCard(
     title: 'Evolução de Vendas',
-    subtitle: 'Quantidade de vendas concluídas por período',
+    subtitle: 'Quantidade de vendas concluídas por semana no mês',
     child: DataBarChart(
       labels: buckets.map((item) => item.label).toList(),
       series: [
@@ -500,7 +505,7 @@ class _SalesScreenState extends State<SalesScreen> {
 
   Widget _financialEvolutionChart(List<SalesChartBucket> buckets) => _chartCard(
     title: 'Receita x Custo x Lucro',
-    subtitle: 'Mesma regra financeira usada nos indicadores e relatórios',
+    subtitle: 'Valores das vendas concluídas no mês selecionado',
     child: DataBarChart(
       labels: buckets.map((item) => item.label).toList(),
       series: [

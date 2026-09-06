@@ -104,6 +104,36 @@ List<SalesChartBucket> buildSalesChartBuckets(
   });
 }
 
+List<SalesChartBucket> buildMonthlySalesChartBuckets(
+  List<Map<String, dynamic>> orders,
+  DateTime month,
+) {
+  final start = DateTime(month.year, month.month);
+  final nextMonth = DateTime(month.year, month.month + 1);
+  const weekStarts = [1, 8, 15, 22, 29];
+  final buckets = List.generate(weekStarts.length, (_) => _MutableSalesBucket());
+
+  for (final order in orders) {
+    if (order['status'] != 'finished') continue;
+    final date = saleOrderDate(order);
+    if (date == null || date.isBefore(start) || !date.isBefore(nextMonth)) {
+      continue;
+    }
+    final index = ((date.day - 1) ~/ 7)
+        .clamp(0, buckets.length - 1)
+        .toInt();
+    buckets[index].add(order);
+  }
+
+  final lastDay = nextMonth.subtract(const Duration(days: 1)).day;
+  return List.generate(weekStarts.length, (index) {
+    final firstDay = weekStarts[index];
+    if (firstDay > lastDay) return buckets[index].freeze('');
+    final finalDay = (firstDay + 6).clamp(firstDay, lastDay).toInt();
+    return buckets[index].freeze('$firstDay–$finalDay');
+  });
+}
+
 List<SalesChartBucket> _allTimeBuckets(List<Map<String, dynamic>> orders) {
   if (orders.isEmpty) return const [];
   final dates = orders.map(saleOrderDate).whereType<DateTime>().toList()

@@ -29,6 +29,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
   List<Map<String, dynamic>> _categories = [];
   List<Map<String, dynamic>> _equipments = [];
   List<Map<String, dynamic>> _supplies = [];
+  List<Map<String, dynamic>> _marketplaceFees = [];
   Map<String, dynamic> _company = {};
   bool _loading = true;
   bool _hasLoaded = false;
@@ -56,6 +57,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
         widget.api.list('Category'),
         widget.api.list('Equipment'),
         widget.api.list('Supply'),
+        widget.api.list('MarketplaceFee'),
         widget.api.list('Company'),
       ]);
       if (mounted) {
@@ -66,7 +68,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
               .toList();
           _equipments = result[2];
           _supplies = result[3];
-          _company = result[4].firstOrNull ?? {};
+          _marketplaceFees = result[4];
+          _company = result[5].firstOrNull ?? {};
         });
       }
     } catch (error) {
@@ -119,6 +122,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       categories: _categories,
       equipments: _equipments,
       supplies: _supplies,
+      marketplaceFees: _marketplaceFees,
       company: _company,
     );
     if (values == null || !mounted) return;
@@ -138,6 +142,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       categories: _categories,
       equipments: _equipments,
       supplies: _supplies,
+      marketplaceFees: _marketplaceFees,
       company: _company,
       initial: item,
     );
@@ -156,6 +161,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       context,
       product: item,
       equipments: _equipments,
+      marketplaceFees: _marketplaceFees,
       company: _company,
     );
     if (edit && mounted) await _edit(item);

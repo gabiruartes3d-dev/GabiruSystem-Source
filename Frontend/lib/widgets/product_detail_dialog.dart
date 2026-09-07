@@ -10,17 +10,20 @@ class ProductDetailDialog extends StatefulWidget {
     super.key,
     required this.product,
     required this.equipments,
+    required this.marketplaceFees,
     required this.company,
   });
 
   final Map<String, dynamic> product;
   final List<Map<String, dynamic>> equipments;
+  final List<Map<String, dynamic>> marketplaceFees;
   final Map<String, dynamic> company;
 
   static Future<bool> show(
     BuildContext context, {
     required Map<String, dynamic> product,
     required List<Map<String, dynamic>> equipments,
+    required List<Map<String, dynamic>> marketplaceFees,
     required Map<String, dynamic> company,
   }) async =>
       await showDialog<bool>(
@@ -28,6 +31,7 @@ class ProductDetailDialog extends StatefulWidget {
         builder: (_) => ProductDetailDialog(
           product: product,
           equipments: equipments,
+          marketplaceFees: marketplaceFees,
           company: company,
         ),
       ) ??
@@ -421,6 +425,7 @@ class _ProductDetailDialogState extends State<ProductDetailDialog> {
               color: Colors.blue,
             ),
           ],
+          ..._marketplacePriceCards(product, salePrice),
           const SizedBox(height: 10),
           _Row(
             label: 'Margem de lucro',
@@ -430,6 +435,41 @@ class _ProductDetailDialogState extends State<ProductDetailDialog> {
         ],
       ),
     );
+  }
+
+  List<Widget> _marketplacePriceCards(
+    Map<String, dynamic> product,
+    double salePrice,
+  ) {
+    final selectedIds = product['marketplace_fee_ids'] is List
+        ? (product['marketplace_fee_ids'] as List)
+              .map((value) => value.toString())
+              .toSet()
+        : <String>{};
+    final fees = widget.marketplaceFees
+        .where((fee) => selectedIds.contains(fee['id']?.toString()))
+        .toList();
+    if (fees.isEmpty) return const [];
+    return [
+      const SizedBox(height: 14),
+      const Text(
+        'Preços por marketplace',
+        style: TextStyle(fontWeight: FontWeight.w700),
+      ),
+      const SizedBox(height: 8),
+      ...fees.map((fee) {
+        final calculation = calculateMarketplaceFee(fee, salePrice);
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: _PriceCard(
+            label:
+                '${marketplaceFeeLabel(fee)} • taxa ${formatMoney(calculation.feeAmount)}',
+            value: formatMoney(calculation.finalPrice),
+            color: Colors.blue,
+          ),
+        );
+      }),
+    ];
   }
 }
 

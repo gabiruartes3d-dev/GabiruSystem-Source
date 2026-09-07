@@ -570,6 +570,7 @@ class _AppShellState extends State<AppShell> {
         widget.controller.api.list('Category'),
         widget.controller.api.list('Equipment'),
         widget.controller.api.list('Supply'),
+        widget.controller.api.list('MarketplaceFee'),
       ]);
       if (!mounted) return;
       final values = await ProductWizardDialog.show(
@@ -578,6 +579,7 @@ class _AppShellState extends State<AppShell> {
         categories: result[0],
         equipments: result[1],
         supplies: result[2],
+        marketplaceFees: result[3],
         company: widget.controller.company ?? const {},
       );
       if (values == null || !mounted) return;

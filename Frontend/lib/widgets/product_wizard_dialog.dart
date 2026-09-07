@@ -14,6 +14,7 @@ class ProductWizardDialog extends StatefulWidget {
     required this.categories,
     required this.equipments,
     required this.supplies,
+    required this.marketplaceFees,
     required this.company,
     this.initial,
   });
@@ -22,6 +23,7 @@ class ProductWizardDialog extends StatefulWidget {
   final List<Map<String, dynamic>> categories;
   final List<Map<String, dynamic>> equipments;
   final List<Map<String, dynamic>> supplies;
+  final List<Map<String, dynamic>> marketplaceFees;
   final Map<String, dynamic> company;
   final Map<String, dynamic>? initial;
 
@@ -31,6 +33,7 @@ class ProductWizardDialog extends StatefulWidget {
     required List<Map<String, dynamic>> categories,
     required List<Map<String, dynamic>> equipments,
     required List<Map<String, dynamic>> supplies,
+    required List<Map<String, dynamic>> marketplaceFees,
     required Map<String, dynamic> company,
     Map<String, dynamic>? initial,
   }) => showDialog<Map<String, dynamic>>(
@@ -41,6 +44,7 @@ class ProductWizardDialog extends StatefulWidget {
       categories: categories,
       equipments: equipments,
       supplies: supplies,
+      marketplaceFees: marketplaceFees,
       company: company,
       initial: initial,
     ),
@@ -73,6 +77,7 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
   final _otherValue = TextEditingController();
   late List<Map<String, dynamic>> _materials;
   late List<Map<String, dynamic>> _otherCosts;
+  late Set<String> _marketplaceFeeIds;
   _PricingDriver _pricingDriver = _PricingDriver.margin;
   bool _syncingPricing = false;
   final Set<String> _temporaryUploadUrls = {};
@@ -147,6 +152,12 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
         savedProductionMode == 'batch' && savedBatchOtherCosts.isNotEmpty
         ? savedBatchOtherCosts
         : _mapList(item['other_costs_list']);
+    _marketplaceFeeIds = item['marketplace_fee_ids'] is List
+        ? (item['marketplace_fee_ids'] as List)
+              .map((value) => value.toString())
+              .where((value) => value.isNotEmpty)
+              .toSet()
+        : <String>{};
     for (final controller in _c.values) {
       controller.addListener(_refresh);
     }
@@ -443,6 +454,7 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
         _tableTotalCost.toStringAsFixed(2),
       ),
       'stock_quantity': asDouble(_c['stock_quantity']!.text),
+      'marketplace_fee_ids': _marketplaceFeeIds.toList(),
     });
   }
 
@@ -1214,8 +1226,72 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
           _tableSuggestedPrice,
           primary: true,
         ),
+      const SizedBox(height: 20),
+      FormSection(
+        title: 'Preços nos marketplaces',
+        description:
+            'Escolha as taxas que este produto deve exibir. O preço base acima não será alterado.',
+        child: _marketplaceFeesPicker(),
+      ),
     ],
   );
+
+  Widget _marketplaceFeesPicker() {
+    final fees = widget.marketplaceFees
+        .where((fee) => fee['active'] != false || _marketplaceFeeIds.contains(fee['id']?.toString()))
+        .toList();
+    if (fees.isEmpty) {
+      return const Text(
+        'Nenhuma taxa ativa cadastrada. Cadastre as taxas no menu Marketplace.',
+        style: TextStyle(fontSize: 12),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: fees.map((fee) {
+            final id = fee['id']?.toString() ?? '';
+            return FilterChip(
+              label: Text(marketplaceFeeLabel(fee)),
+              selected: _marketplaceFeeIds.contains(id),
+              onSelected: id.isEmpty
+                  ? null
+                  : (selected) => setState(() {
+                      if (selected) {
+                        _marketplaceFeeIds.add(id);
+                      } else {
+                        _marketplaceFeeIds.remove(id);
+                      }
+                    }),
+            );
+          }).toList(),
+        ),
+        if (_marketplaceFeeIds.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          ...fees
+              .where((fee) => _marketplaceFeeIds.contains(fee['id']?.toString()))
+              .map((fee) {
+            final calculation = calculateMarketplaceFee(fee, _suggestedPrice);
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(
+                children: [
+                  Expanded(child: Text(marketplaceFeeLabel(fee))),
+                  Text(
+                    '${formatMoney(calculation.finalPrice)}  (+${formatMoney(calculation.feeAmount)})',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ],
+    );
+  }
 
   Widget _labeledNumber(String label, String key) =>
       LabeledField(label: label, child: _number(key));

@@ -82,8 +82,11 @@ class _MarketplaceFeesScreenState extends State<MarketplaceFeesScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('Excluir taxa?'),
-        content: Text('Deseja excluir a taxa de ${marketplaceFeeLabel(item)}?'),
+        title: const Text('Excluir marketplace?'),
+        content: Text(
+          'Deseja excluir ${marketplaceFeeLabel(item)} e todas as suas faixas de taxa? '
+          'Os produtos vinculados não serão excluídos.',
+        ),
         actions: [
           OutlinedButton(
             onPressed: () => Navigator.pop(context, false),
@@ -314,6 +317,18 @@ class _MarketplaceFeesScreenState extends State<MarketplaceFeesScreen> {
                   style: const TextStyle(fontSize: 12),
                 ),
               ],
+            ),
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: () => _delete(fee),
+                icon: const Icon(Icons.delete_outline, size: 16),
+                label: const Text('Excluir marketplace'),
+                style: TextButton.styleFrom(
+                  foregroundColor: Theme.of(context).colorScheme.error,
+                ),
+              ),
             ),
           ],
         ),

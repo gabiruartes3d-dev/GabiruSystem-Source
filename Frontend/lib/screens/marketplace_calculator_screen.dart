@@ -49,18 +49,6 @@ class _MarketplaceCalculatorScreenState
     }
   }
 
-  Future<void> _openFees() async {
-    final values = await MarketplaceFeesScreen.showFeeForm(context);
-    if (values == null || !mounted) return;
-    try {
-      await widget.api.createEntity('MarketplaceFee', values);
-      if (mounted) showSuccess(context, 'Taxa salva com sucesso.');
-      await _load();
-    } catch (error) {
-      if (mounted) showError(context, error);
-    }
-  }
-
   Future<void> _manageFees() async {
     await MarketplaceFeesScreen.showManager(context, api: widget.api);
     if (mounted) await _load();
@@ -122,11 +110,6 @@ class _MarketplaceCalculatorScreenState
                     title: 'Marketplace',
                     description: 'Calcule preços e gerencie taxas e comissões.',
                     actions: [
-                      OutlinedButton.icon(
-                        onPressed: _openFees,
-                        icon: const Icon(Icons.add, size: 18),
-                        label: const Text('Nova taxa'),
-                      ),
                       FilledButton.icon(
                         onPressed: _manageFees,
                         icon: const Icon(Icons.tune_outlined, size: 18),

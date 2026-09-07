@@ -219,8 +219,12 @@ app.UseStaticFiles(new StaticFileOptions
     {
         context.Context.Response.Headers.TryAdd("X-Content-Type-Options", "nosniff");
         var extension = Path.GetExtension(context.File.Name);
-        if (!new[] { ".jpg", ".jpeg", ".png", ".webp", ".gif" }
-                .Contains(extension, StringComparer.OrdinalIgnoreCase))
+        var isImage = new[] { ".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".webp", ".gif", ".bmp" }
+            .Contains(extension, StringComparer.OrdinalIgnoreCase);
+        context.Context.Response.Headers.CacheControl = isImage
+            ? "public,max-age=31536000,immutable"
+            : "private,no-store";
+        if (!isImage)
             context.Context.Response.Headers.Append("Content-Disposition", "attachment");
     }
 });

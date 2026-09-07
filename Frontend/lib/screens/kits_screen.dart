@@ -498,6 +498,8 @@ class _KitProductImageCarouselState extends State<_KitProductImageCarousel> {
                             child: Image.network(
                               image,
                               fit: BoxFit.contain,
+                              cacheWidth: 920,
+                              filterQuality: FilterQuality.low,
                               errorBuilder: (_, _, _) => const Center(
                                 child: Icon(
                                   Icons.broken_image_outlined,
@@ -510,7 +512,12 @@ class _KitProductImageCarouselState extends State<_KitProductImageCarousel> {
                             alignment: Alignment.bottomCenter,
                             child: Container(
                               width: double.infinity,
-                              padding: const EdgeInsets.fromLTRB(14, 22, 14, 12),
+                              padding: const EdgeInsets.fromLTRB(
+                                14,
+                                22,
+                                14,
+                                12,
+                              ),
                               decoration: const BoxDecoration(
                                 gradient: LinearGradient(
                                   begin: Alignment.topCenter,

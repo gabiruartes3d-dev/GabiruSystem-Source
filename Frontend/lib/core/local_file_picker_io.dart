@@ -43,9 +43,9 @@ Future<PickedLocalFile?> pick3mfFile() async {
 Future<PickedLocalFile?> pickImageFile() async {
   final image = await ImagePicker().pickImage(
     source: ImageSource.gallery,
-    maxWidth: 4096,
-    maxHeight: 4096,
-    imageQuality: 92,
+    maxWidth: 2048,
+    maxHeight: 2048,
+    imageQuality: 84,
     requestFullMetadata: false,
   );
   if (image == null) return null;

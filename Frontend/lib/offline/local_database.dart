@@ -151,9 +151,12 @@ class LocalDatabase {
         .where((key) => key.startsWith(prefix))
         .toList();
     if (keys.isNotEmpty) await _entities.deleteAll(keys);
-    for (final value in values) {
-      await put(entity, value);
-    }
+    final records = <String, String>{
+      for (final value in values)
+        if ((value['id']?.toString() ?? '').isNotEmpty)
+          _entityKey(entity, value['id'].toString()): jsonEncode(value),
+    };
+    if (records.isNotEmpty) await _entities.putAll(records);
   }
 
   Future<void> remove(String entity, String id) =>

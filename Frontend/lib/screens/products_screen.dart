@@ -75,7 +75,11 @@ class _ProductsScreenState extends State<ProductsScreen> {
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
-      if (mounted) setState(() { _loading = false; _hasLoaded = true; });
+      if (mounted)
+        setState(() {
+          _loading = false;
+          _hasLoaded = true;
+        });
     }
   }
 
@@ -127,9 +131,10 @@ class _ProductsScreenState extends State<ProductsScreen> {
     );
     if (values == null || !mounted) return;
     try {
-      await widget.api.createEntity('Product', values);
+      final created = await widget.api.createEntity('Product', values);
+      if (!mounted) return;
+      setState(() => _items = [created, ..._items]);
       if (mounted) showSuccess(context, 'Produto cadastrado com sucesso.');
-      await _load();
     } catch (error) {
       if (mounted) showError(context, error);
     }
@@ -148,9 +153,19 @@ class _ProductsScreenState extends State<ProductsScreen> {
     );
     if (values == null || !mounted) return;
     try {
-      await widget.api.updateEntity('Product', item['id'].toString(), values);
+      final updated = await widget.api.updateEntity(
+        'Product',
+        item['id'].toString(),
+        values,
+      );
+      if (!mounted) return;
+      setState(() {
+        final index = _items.indexWhere(
+          (entry) => entry['id'] == updated['id'],
+        );
+        if (index >= 0) _items[index] = updated;
+      });
       if (mounted) showSuccess(context, 'Alterações salvas.');
-      await _load();
     } catch (error) {
       if (mounted) showError(context, error);
     }
@@ -191,7 +206,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
     if (confirmed != true || !mounted) return;
     try {
       await widget.api.deleteEntity('Product', item['id'].toString());
-      await _load();
+      if (!mounted) return;
+      setState(() => _items.removeWhere((entry) => entry['id'] == item['id']));
     } catch (error) {
       if (mounted) showError(context, error);
     }
@@ -498,10 +514,14 @@ class _ProductCard extends StatelessWidget {
             aspectRatio: 16 / 9,
             child: image?.isNotEmpty == true
                 ? ColoredBox(
-                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.surfaceContainerHighest,
                     child: Image.network(
                       image!,
                       fit: BoxFit.contain,
+                      cacheWidth: 720,
+                      filterQuality: FilterQuality.low,
                       errorBuilder: (_, _, _) => const _ProductPlaceholder(),
                     ),
                   )

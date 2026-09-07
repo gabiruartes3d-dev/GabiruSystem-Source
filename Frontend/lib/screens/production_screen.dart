@@ -64,7 +64,11 @@ class _ProductionScreenState extends State<ProductionScreen> {
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
-      if (mounted) setState(() { _loading = false; _hasLoaded = true; });
+      if (mounted)
+        setState(() {
+          _loading = false;
+          _hasLoaded = true;
+        });
     }
   }
 
@@ -810,6 +814,8 @@ class _OrderCard extends StatelessWidget {
               child: Image.network(
                 item['product_image'].toString(),
                 fit: BoxFit.contain,
+                cacheWidth: 320,
+                filterQuality: FilterQuality.low,
                 errorBuilder: (_, _, _) => const SizedBox.shrink(),
               ),
             ),

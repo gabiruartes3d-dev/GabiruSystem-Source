@@ -4,6 +4,7 @@ import '../core/api_client.dart';
 import '../core/calculations.dart';
 import '../core/formatters.dart';
 import '../core/local_file_picker.dart';
+import '../core/product_image_optimizer.dart';
 import 'image_crop_dialog.dart';
 import 'legacy_form.dart';
 
@@ -504,13 +505,16 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
     try {
       final file = await pickImageFile();
       if (file == null || !mounted) return;
-      final cropped = await ImageCropDialog.show(context, file.bytes);
+      setState(() => _uploading = true);
+      final optimizedSource = await optimizeProductImage(file.bytes);
+      if (!mounted) return;
+      final cropped = await ImageCropDialog.show(context, optimizedSource);
       if (cropped == null || !mounted) return;
 
-      setState(() => _uploading = true);
+      final optimizedCrop = await optimizeProductImage(cropped);
       final url = await widget.api.upload(
-        croppedImageFileName(file.name),
-        cropped,
+        optimizedProductImageFileName(file.name),
+        optimizedCrop,
       );
       if (url.isEmpty) {
         throw StateError('A API não retornou o endereço da imagem.');
@@ -733,10 +737,7 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
                     children: [
                       Icon(Icons.add_photo_alternate_outlined, size: 34),
                       SizedBox(height: 8),
-                      Text(
-                        'Selecionar imagem',
-                        style: TextStyle(fontSize: 12),
-                      ),
+                      Text('Selecionar imagem', style: TextStyle(fontSize: 12)),
                     ],
                   )
                 : ClipRRect(
@@ -1238,7 +1239,11 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
 
   Widget _marketplaceFeesPicker() {
     final fees = widget.marketplaceFees
-        .where((fee) => fee['active'] != false || _marketplaceFeeIds.contains(fee['id']?.toString()))
+        .where(
+          (fee) =>
+              fee['active'] != false ||
+              _marketplaceFeeIds.contains(fee['id']?.toString()),
+        )
         .toList();
     if (fees.isEmpty) {
       return const Text(
@@ -1272,22 +1277,27 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
         if (_marketplaceFeeIds.isNotEmpty) ...[
           const SizedBox(height: 12),
           ...fees
-              .where((fee) => _marketplaceFeeIds.contains(fee['id']?.toString()))
+              .where(
+                (fee) => _marketplaceFeeIds.contains(fee['id']?.toString()),
+              )
               .map((fee) {
-            final calculation = calculateMarketplaceFee(fee, _suggestedPrice);
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Row(
-                children: [
-                  Expanded(child: Text(marketplaceFeeLabel(fee))),
-                  Text(
-                    '${formatMoney(calculation.finalPrice)}  (+${formatMoney(calculation.feeAmount)})',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                final calculation = calculateMarketplaceFee(
+                  fee,
+                  _suggestedPrice,
+                );
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text(marketplaceFeeLabel(fee))),
+                      Text(
+                        '${formatMoney(calculation.finalPrice)}  (+${formatMoney(calculation.feeAmount)})',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            );
-          }),
+                );
+              }),
         ],
       ],
     );

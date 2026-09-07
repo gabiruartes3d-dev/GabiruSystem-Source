@@ -6,6 +6,7 @@ import '../core/formatters.dart';
 import '../core/product_kits.dart';
 import '../widgets/app_search_field.dart';
 import '../widgets/feedback.dart';
+import 'marketplace_fees_screen.dart';
 
 class MarketplaceCalculatorScreen extends StatefulWidget {
   const MarketplaceCalculatorScreen({super.key, required this.api});
@@ -45,6 +46,15 @@ class _MarketplaceCalculatorScreenState
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _openFees() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => MarketplaceFeesScreen(api: widget.api),
+      ),
+    );
+    if (mounted) await _load();
   }
 
   Map<String, dynamic>? _find(List<Map<String, dynamic>> list, String id) =>
@@ -98,25 +108,33 @@ class _MarketplaceCalculatorScreenState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Row(
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(Icons.calculate_outlined, size: 30),
-                      SizedBox(width: 12),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Calculadora de Marketplace',
-                            style: TextStyle(
-                              fontSize: 24,
-                              fontWeight: FontWeight.w600,
+                      const Icon(Icons.calculate_outlined, size: 30),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Marketplace',
+                              style: TextStyle(
+                                fontSize: 24,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ),
-                          Text(
-                            'Calcule preços finais com taxas e comissões dos marketplaces.',
-                            style: TextStyle(fontSize: 14),
-                          ),
-                        ],
+                            Text(
+                              'Calcule preços e gerencie taxas e comissões.',
+                              style: TextStyle(fontSize: 14),
+                            ),
+                          ],
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _openFees,
+                        icon: const Icon(Icons.percent_outlined, size: 18),
+                        label: const Text('Taxas'),
                       ),
                     ],
                   ),

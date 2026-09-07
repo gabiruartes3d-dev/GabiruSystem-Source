@@ -22,7 +22,6 @@ import '../categories_screen.dart';
 import '../entity_screen.dart';
 import '../kits_screen.dart';
 import '../marketplace_calculator_screen.dart';
-import '../marketplace_fees_screen.dart';
 import '../notification_center_screen.dart';
 import '../production_screen.dart';
 import '../products_screen.dart';
@@ -286,13 +285,6 @@ class _AppShellState extends State<AppShell> {
         'Marketplace',
         Icons.calculate_outlined,
         () => MarketplaceCalculatorScreen(api: api),
-        feature: PlanFeature.marketplace,
-      ),
-      _NavItem(
-        'Gestão',
-        'Taxas do Marketplace',
-        EntityCatalog.marketplaceFees.icon,
-        () => MarketplaceFeesScreen(api: api),
         feature: PlanFeature.marketplace,
       ),
       _NavItem(

@@ -49,12 +49,15 @@ class _MarketplaceCalculatorScreenState
   }
 
   Future<void> _openFees() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => MarketplaceFeesScreen(api: widget.api),
-      ),
-    );
-    if (mounted) await _load();
+    final values = await MarketplaceFeesScreen.showFeeForm(context);
+    if (values == null || !mounted) return;
+    try {
+      await widget.api.createEntity('MarketplaceFee', values);
+      if (mounted) showSuccess(context, 'Taxa salva com sucesso.');
+      await _load();
+    } catch (error) {
+      if (mounted) showError(context, error);
+    }
   }
 
   Map<String, dynamic>? _find(List<Map<String, dynamic>> list, String id) =>

@@ -13,6 +13,16 @@ class MarketplaceFeesScreen extends StatefulWidget {
 
   final ApiClient api;
 
+  /// Formulário reutilizável para atalhos de criação de taxa.
+  static Future<Map<String, dynamic>?> showFeeForm(
+    BuildContext context, {
+    Map<String, dynamic>? initial,
+  }) => showDialog<Map<String, dynamic>>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _FeeDialog(initial: initial),
+  );
+
   @override
   State<MarketplaceFeesScreen> createState() => _MarketplaceFeesScreenState();
 }
@@ -42,10 +52,9 @@ class _MarketplaceFeesScreenState extends State<MarketplaceFeesScreen> {
   }
 
   Future<void> _open([Map<String, dynamic>? item]) async {
-    final values = await showDialog<Map<String, dynamic>>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _FeeDialog(initial: item),
+    final values = await MarketplaceFeesScreen.showFeeForm(
+      context,
+      initial: item,
     );
     if (values == null || !mounted) return;
     try {

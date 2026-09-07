@@ -214,11 +214,12 @@ class _ProductDetailDialogState extends State<ProductDetailDialog> {
           if (image.isNotEmpty) ...[
             ClipRRect(
               borderRadius: BorderRadius.circular(12),
-              child: AspectRatio(
-                aspectRatio: 16 / 7,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 420),
                 child: Image.network(
                   image,
-                  fit: BoxFit.cover,
+                  width: double.infinity,
+                  fit: BoxFit.contain,
                   errorBuilder: (_, _, _) => const _ImagePlaceholder(),
                 ),
               ),

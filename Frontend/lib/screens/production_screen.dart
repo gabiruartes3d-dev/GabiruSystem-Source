@@ -809,7 +809,7 @@ class _OrderCard extends StatelessWidget {
               width: double.infinity,
               child: Image.network(
                 item['product_image'].toString(),
-                fit: BoxFit.cover,
+                fit: BoxFit.contain,
                 errorBuilder: (_, _, _) => const SizedBox.shrink(),
               ),
             ),

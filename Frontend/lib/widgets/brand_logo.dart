@@ -16,7 +16,7 @@ class BrandLogo extends StatelessWidget {
         assetPath,
         width: height,
         height: height,
-        fit: BoxFit.cover,
+        fit: BoxFit.contain,
         errorBuilder: (_, _, _) => Row(
           mainAxisSize: MainAxisSize.min,
           children: [

@@ -743,7 +743,7 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
                     borderRadius: BorderRadius.circular(10),
                     child: Image.network(
                       _c['image_url']!.text,
-                      fit: BoxFit.cover,
+                      fit: BoxFit.contain,
                       errorBuilder: (_, _, _) => const Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [

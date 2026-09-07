@@ -497,10 +497,13 @@ class _ProductCard extends StatelessWidget {
           AspectRatio(
             aspectRatio: 16 / 9,
             child: image?.isNotEmpty == true
-                ? Image.network(
-                    image!,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => const _ProductPlaceholder(),
+                ? ColoredBox(
+                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                    child: Image.network(
+                      image!,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) => const _ProductPlaceholder(),
+                    ),
                   )
                 : const _ProductPlaceholder(),
           ),

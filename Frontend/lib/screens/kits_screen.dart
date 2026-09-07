@@ -497,7 +497,7 @@ class _KitProductImageCarouselState extends State<_KitProductImageCarousel> {
                             color: theme.colorScheme.surfaceContainerHighest,
                             child: Image.network(
                               image,
-                              fit: BoxFit.cover,
+                              fit: BoxFit.contain,
                               errorBuilder: (_, _, _) => const Center(
                                 child: Icon(
                                   Icons.broken_image_outlined,
@@ -631,7 +631,7 @@ class _KitCard extends StatelessWidget {
                         ? const Icon(Icons.inventory_outlined)
                         : Image.network(
                             image,
-                            fit: BoxFit.cover,
+                            fit: BoxFit.contain,
                             errorBuilder: (_, _, _) =>
                                 const Icon(Icons.inventory_outlined),
                           ),

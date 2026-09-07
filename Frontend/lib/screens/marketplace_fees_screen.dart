@@ -338,9 +338,20 @@ class _FeeDialog extends StatefulWidget {
 }
 
 class _FeeDialogState extends State<_FeeDialog> {
+  static const _marketplaces = [
+    'Mercado Livre',
+    'Shopee',
+    'Amazon',
+    'Magalu',
+    'Etsy',
+    'OLX',
+    'Outro',
+  ];
+
   final _percentage = TextEditingController();
   final _fixed = TextEditingController();
-  late String _marketplace;
+  final _customMarketplace = TextEditingController();
+  late String _marketplaceSelection;
   late bool _active;
   late List<Map<String, TextEditingController>> _tiers;
 
@@ -350,9 +361,15 @@ class _FeeDialogState extends State<_FeeDialog> {
     final item = widget.initial ?? const <String, dynamic>{};
     _percentage.text = item['percentage']?.toString() ?? '0';
     _fixed.text = item['fixed_value']?.toString() ?? '0';
-    _marketplace = item['marketplace']?.toString().trim().isNotEmpty == true
+    final savedMarketplace = item['marketplace']?.toString().trim().isNotEmpty == true
         ? item['marketplace'].toString().trim()
         : 'Mercado Livre';
+    _marketplaceSelection = _marketplaces.contains(savedMarketplace)
+        ? savedMarketplace
+        : 'Outro';
+    if (_marketplaceSelection == 'Outro' && savedMarketplace != 'Outro') {
+      _customMarketplace.text = savedMarketplace;
+    }
     _active = item['active'] != false;
     final raw = item['fee_tiers'] is List
         ? item['fee_tiers'] as List
@@ -375,6 +392,7 @@ class _FeeDialogState extends State<_FeeDialog> {
   void dispose() {
     _percentage.dispose();
     _fixed.dispose();
+    _customMarketplace.dispose();
     for (final tier in _tiers) {
       for (final controller in tier.values) {
         controller.dispose();
@@ -393,6 +411,13 @@ class _FeeDialogState extends State<_FeeDialog> {
   }
 
   void _save() {
+    final marketplace = _marketplaceSelection == 'Outro'
+        ? _customMarketplace.text.trim().toUpperCase()
+        : _marketplaceSelection;
+    if (marketplace.isEmpty || marketplace == 'Outro') {
+      showError(context, 'Informe o nome do marketplace.');
+      return;
+    }
     final percentage = asDouble(_percentage.text);
     final fixedValue = asDouble(_fixed.text);
     if (percentage < 0 || percentage > 100 || fixedValue < 0) {
@@ -439,7 +464,7 @@ class _FeeDialogState extends State<_FeeDialog> {
       }
     }
     Navigator.pop(context, {
-      'marketplace': _marketplace,
+      'marketplace': marketplace,
       'percentage': round2(percentage),
       'fixed_value': round2(fixedValue),
       'fee_tiers': tiers,
@@ -466,30 +491,33 @@ class _FeeDialogState extends State<_FeeDialog> {
           label: 'Marketplace',
           child: DropdownButtonFormField<String>(
             isExpanded: true,
-            initialValue: _marketplace,
-            items:
-                {
-                      ...const [
-                        'Mercado Livre',
-                        'Shopee',
-                        'Amazon',
-                        'Magalu',
-                        'Etsy',
-                        'OLX',
-                        'Outro',
-                      ],
-                      _marketplace,
-                    }
-                    .toList()
+            initialValue: _marketplaceSelection,
+            items: _marketplaces
                     .map(
                       (value) =>
                           DropdownMenuItem(value: value, child: Text(value)),
                     )
                     .toList(),
-            onChanged: (value) =>
-                setState(() => _marketplace = value ?? 'Outro'),
+            onChanged: (value) => setState(
+              () => _marketplaceSelection = value ?? 'Outro',
+            ),
           ),
         ),
+        if (_marketplaceSelection == 'Outro') ...[
+          const SizedBox(height: 14),
+          LabeledField(
+            label: 'Nome do marketplace',
+            required: true,
+            child: TextField(
+              controller: _customMarketplace,
+              textCapitalization: TextCapitalization.characters,
+              inputFormatters: const [UpperCaseTextFormatter()],
+              decoration: const InputDecoration(
+                hintText: 'EX.: SHEIN, TIKTOK SHOP',
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 20),
         FormSection(
           title: 'Taxa Padrão',

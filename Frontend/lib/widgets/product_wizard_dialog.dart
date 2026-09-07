@@ -784,12 +784,12 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
           label: Text(
             _uploading
                 ? 'Enviando imagem...'
-                : 'Selecionar imagem (JPG, PNG, WEBP ou GIF)',
+                : 'Selecionar imagem (JPG, PNG, WEBP, GIF, JFIF ou BMP)',
           ),
         ),
         const SizedBox(height: 6),
         Text(
-          'Imagens WEBP são aceitas. Após o recorte, elas são salvas em PNG para garantir compatibilidade.',
+          'JPG, JFIF, PNG, WEBP, GIF e BMP são aceitos. Após o recorte, a imagem é salva em PNG para garantir compatibilidade.',
           style: Theme.of(context).textTheme.bodySmall,
         ),
         if (_c['image_url']!.text.isNotEmpty)

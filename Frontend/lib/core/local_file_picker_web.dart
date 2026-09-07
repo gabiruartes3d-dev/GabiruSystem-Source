@@ -10,7 +10,8 @@ class PickedLocalFile {
 
 Future<PickedLocalFile?> pickImageFile() async {
   final input = html.FileUploadInputElement()
-    ..accept = 'image/png,image/jpeg,image/webp,image/gif';
+    ..accept =
+        'image/png,image/jpeg,image/webp,image/gif,image/bmp,.jpg,.jpeg,.jpe,.jfif,.png,.webp,.gif,.bmp';
   input.click();
   await input.onChange.first;
   final files = input.files;

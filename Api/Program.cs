@@ -1554,7 +1554,7 @@ app.MapPost("/api/files", async (
     var isImage = IsSupportedImageExtension(file.FileName);
     var is3mf = IsSupported3mfExtension(file.FileName);
     if (!isImage && !is3mf)
-        return Error(StatusCodes.Status415UnsupportedMediaType, "Envie uma imagem JPG, PNG, WEBP ou GIF, ou um modelo 3MF.");
+        return Error(StatusCodes.Status415UnsupportedMediaType, "Envie uma imagem JPG, JFIF, PNG, WEBP, GIF ou BMP, ou um modelo 3MF.");
 
     var stored = await SaveUploadedFileAsync(
         file.FileName,
@@ -1635,7 +1635,7 @@ app.MapPost("/api/functions/uploadToOneDrive", async (
     catch (FormatException) { return Error(StatusCodes.Status400BadRequest, "O conteúdo base64 é inválido."); }
     if (bytes.Length > 25 * 1024 * 1024) return Error(StatusCodes.Status413PayloadTooLarge, "O arquivo excede o limite de 25 MB.");
     if (!IsSupportedImage(fileName, bytes))
-        return Error(StatusCodes.Status415UnsupportedMediaType, "Envie uma imagem JPG, PNG, WEBP ou GIF válida.");
+        return Error(StatusCodes.Status415UnsupportedMediaType, "Envie uma imagem JPG, JFIF, PNG, WEBP, GIF ou BMP válida.");
 
     var oneDriveToken = configuration["OneDrive:AccessToken"];
     if (!string.IsNullOrWhiteSpace(oneDriveToken))
@@ -1854,7 +1854,7 @@ static async Task<(string StoredName, string RelativePath)> SaveUploadedFileAsyn
     var leadingBytes = new byte[12];
     var bytesRead = await source.ReadAsync(leadingBytes.AsMemory(), cancellationToken);
     if (requireImage && !IsSupportedImage(safeName, leadingBytes.AsSpan(0, bytesRead)))
-        throw new InvalidOperationException("Envie uma imagem JPG, PNG, WEBP ou GIF válida.");
+        throw new InvalidOperationException("Envie uma imagem JPG, JFIF, PNG, WEBP, GIF ou BMP válida.");
     if (require3mf && !IsValid3mf(safeName, leadingBytes.AsSpan(0, bytesRead)))
         throw new InvalidOperationException("Envie um arquivo 3MF válido.");
     var storedName = $"{Guid.NewGuid():N}_{safeName}";
@@ -1871,7 +1871,7 @@ static async Task<(string StoredName, string RelativePath)> SaveUploadedFileAsyn
 }
 
 static bool IsSupportedImageExtension(string fileName) =>
-    Path.GetExtension(fileName).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png" or ".webp" or ".gif";
+    Path.GetExtension(fileName).ToLowerInvariant() is ".jpg" or ".jpeg" or ".jpe" or ".jfif" or ".png" or ".webp" or ".gif" or ".bmp";
 
 static bool IsSupported3mfExtension(string fileName) =>
     Path.GetExtension(fileName).Equals(".3mf", StringComparison.OrdinalIgnoreCase);
@@ -1887,10 +1887,11 @@ static bool IsSupportedImage(string fileName, ReadOnlySpan<byte> content)
     var extension = Path.GetExtension(fileName).ToLowerInvariant();
     return extension switch
     {
-        ".jpg" or ".jpeg" => content.Length >= 3 && content[0] == 0xFF && content[1] == 0xD8 && content[2] == 0xFF,
+        ".jpg" or ".jpeg" or ".jpe" or ".jfif" => content.Length >= 3 && content[0] == 0xFF && content[1] == 0xD8 && content[2] == 0xFF,
         ".png" => content.Length >= 8 && content[..8].SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }),
         ".gif" => content.Length >= 6 && (content[..6].SequenceEqual("GIF87a"u8) || content[..6].SequenceEqual("GIF89a"u8)),
         ".webp" => content.Length >= 12 && content[..4].SequenceEqual("RIFF"u8) && content.Slice(8, 4).SequenceEqual("WEBP"u8),
+        ".bmp" => content.Length >= 2 && content[..2].SequenceEqual("BM"u8),
         _ => false
     };
 }

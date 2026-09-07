@@ -6,6 +6,7 @@ import '../core/formatters.dart';
 import '../core/product_kits.dart';
 import '../widgets/app_search_field.dart';
 import '../widgets/feedback.dart';
+import '../widgets/responsive_page_header.dart';
 import 'marketplace_fees_screen.dart';
 
 class MarketplaceCalculatorScreen extends StatefulWidget {
@@ -116,50 +117,20 @@ class _MarketplaceCalculatorScreenState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Icon(Icons.calculate_outlined, size: 30),
-                      const SizedBox(width: 12),
-                      const Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Marketplace',
-                              style: TextStyle(
-                                fontSize: 24,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            Text(
-                              'Calcule preços e gerencie taxas e comissões.',
-                              style: TextStyle(fontSize: 14),
-                            ),
-                          ],
-                        ),
-                      ),
+                  ResponsivePageHeader(
+                    icon: Icons.calculate_outlined,
+                    title: 'Marketplace',
+                    description: 'Calcule preços e gerencie taxas e comissões.',
+                    actions: [
                       OutlinedButton.icon(
                         onPressed: _openFees,
-                        icon: const Icon(Icons.percent_outlined, size: 18),
+                        icon: const Icon(Icons.add, size: 18),
                         label: const Text('Nova taxa'),
                       ),
-                      PopupMenuButton<String>(
-                        tooltip: 'Gerenciar taxas',
-                        icon: const Icon(Icons.tune_outlined),
-                        onSelected: (value) {
-                          if (value == 'manage') _manageFees();
-                        },
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(
-                            value: 'manage',
-                            child: ListTile(
-                              leading: Icon(Icons.manage_accounts_outlined),
-                              title: Text('Gerenciar taxas'),
-                              subtitle: Text('Editar, ativar ou excluir'),
-                            ),
-                          ),
-                        ],
+                      FilledButton.icon(
+                        onPressed: _manageFees,
+                        icon: const Icon(Icons.tune_outlined, size: 18),
+                        label: const Text('Gerenciar taxas'),
                       ),
                     ],
                   ),

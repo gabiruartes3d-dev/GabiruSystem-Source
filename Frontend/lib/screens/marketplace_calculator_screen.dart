@@ -60,6 +60,15 @@ class _MarketplaceCalculatorScreenState
     }
   }
 
+  Future<void> _manageFees() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => MarketplaceFeesScreen(api: widget.api),
+      ),
+    );
+    if (mounted) await _load();
+  }
+
   Map<String, dynamic>? _find(List<Map<String, dynamic>> list, String id) =>
       list.where((e) => e['id']?.toString() == id).firstOrNull;
   Map<String, dynamic>? get _fee => _find(_fees, _feeId);
@@ -137,7 +146,24 @@ class _MarketplaceCalculatorScreenState
                       OutlinedButton.icon(
                         onPressed: _openFees,
                         icon: const Icon(Icons.percent_outlined, size: 18),
-                        label: const Text('Taxas'),
+                        label: const Text('Nova taxa'),
+                      ),
+                      PopupMenuButton<String>(
+                        tooltip: 'Gerenciar taxas',
+                        icon: const Icon(Icons.tune_outlined),
+                        onSelected: (value) {
+                          if (value == 'manage') _manageFees();
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(
+                            value: 'manage',
+                            child: ListTile(
+                              leading: Icon(Icons.manage_accounts_outlined),
+                              title: Text('Gerenciar taxas'),
+                              subtitle: Text('Editar, ativar ou excluir'),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),

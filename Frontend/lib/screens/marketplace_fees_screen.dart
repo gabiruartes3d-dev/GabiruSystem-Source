@@ -47,7 +47,11 @@ class _MarketplaceFeesScreenState extends State<MarketplaceFeesScreen> {
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
-      if (mounted) setState(() { _loading = false; _hasLoaded = true; });
+      if (mounted)
+        setState(() {
+          _loading = false;
+          _hasLoaded = true;
+        });
     }
   }
 
@@ -281,7 +285,7 @@ class _MarketplaceFeesScreenState extends State<MarketplaceFeesScreen> {
                               ),
                             ),
                             Text(
-                              '${asDouble(tier['percentage']).toStringAsFixed(2)}%${fixed > 0 ? ' + ${formatMoney(fixed)}' : ''}',
+                              '${asDouble(tier['percentage']).toStringAsFixed(2)}% + ${formatMoney(fixed)}',
                               style: const TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,
@@ -465,17 +469,17 @@ class _FeeDialogState extends State<_FeeDialog> {
             initialValue: _marketplace,
             items:
                 {
-                  ...const [
-                      'Mercado Livre',
-                      'Shopee',
-                      'Amazon',
-                      'Magalu',
-                      'Etsy',
-                      'OLX',
-                      'Outro',
-                    ],
-                  _marketplace,
-                }
+                      ...const [
+                        'Mercado Livre',
+                        'Shopee',
+                        'Amazon',
+                        'Magalu',
+                        'Etsy',
+                        'OLX',
+                        'Outro',
+                      ],
+                      _marketplace,
+                    }
                     .toList()
                     .map(
                       (value) =>

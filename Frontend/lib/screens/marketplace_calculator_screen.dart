@@ -392,7 +392,7 @@ class _MarketplaceCalculatorScreenState
                                                     ),
                                                   ),
                                                   Text(
-                                                    '${asDouble(t['percentage']).toStringAsFixed(2)}%',
+                                                    '${asDouble(t['percentage']).toStringAsFixed(2)}% + ${formatMoney(asDouble(t['fixed_value']))}',
                                                     style: const TextStyle(
                                                       fontSize: 12,
                                                       fontWeight:

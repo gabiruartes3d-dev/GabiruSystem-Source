@@ -70,7 +70,7 @@ class _MarketplaceFeesScreenState extends State<MarketplaceFeesScreen> {
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('Excluir taxa?'),
-        content: Text('Deseja excluir “${item['name']}”?'),
+        content: Text('Deseja excluir a taxa de ${marketplaceFeeLabel(item)}?'),
         actions: [
           OutlinedButton(
             onPressed: () => Navigator.pop(context, false),
@@ -201,12 +201,12 @@ class _MarketplaceFeesScreenState extends State<MarketplaceFeesScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        fee['name']?.toString() ?? 'Taxa',
+                        marketplaceFeeLabel(fee),
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
-                      Text(
-                        fee['marketplace']?.toString() ?? '',
-                        style: const TextStyle(fontSize: 12),
+                      const Text(
+                        'Comissão e custos de venda',
+                        style: TextStyle(fontSize: 12),
                       ),
                     ],
                   ),
@@ -325,7 +325,6 @@ class _FeeDialog extends StatefulWidget {
 }
 
 class _FeeDialogState extends State<_FeeDialog> {
-  final _name = TextEditingController();
   final _percentage = TextEditingController();
   final _fixed = TextEditingController();
   late String _marketplace;
@@ -336,10 +335,11 @@ class _FeeDialogState extends State<_FeeDialog> {
   void initState() {
     super.initState();
     final item = widget.initial ?? const <String, dynamic>{};
-    _name.text = item['name']?.toString() ?? '';
     _percentage.text = item['percentage']?.toString() ?? '0';
     _fixed.text = item['fixed_value']?.toString() ?? '0';
-    _marketplace = item['marketplace']?.toString() ?? 'Mercado Livre';
+    _marketplace = item['marketplace']?.toString().trim().isNotEmpty == true
+        ? item['marketplace'].toString().trim()
+        : 'Mercado Livre';
     _active = item['active'] != false;
     final raw = item['fee_tiers'] is List
         ? item['fee_tiers'] as List
@@ -360,7 +360,6 @@ class _FeeDialogState extends State<_FeeDialog> {
 
   @override
   void dispose() {
-    _name.dispose();
     _percentage.dispose();
     _fixed.dispose();
     for (final tier in _tiers) {
@@ -381,16 +380,13 @@ class _FeeDialogState extends State<_FeeDialog> {
   }
 
   void _save() {
-    if (_name.text.trim().isEmpty) {
-      showError(context, 'Informe o nome da taxa.');
-      return;
-    }
     final percentage = asDouble(_percentage.text);
     final fixedValue = asDouble(_fixed.text);
     if (percentage < 0 || percentage > 100 || fixedValue < 0) {
       showError(context, 'O percentual padrão deve estar entre 0 e 100.');
       return;
     }
+    final tiers = <Map<String, dynamic>>[];
     for (var index = 0; index < _tiers.length; index++) {
       final tier = _tiers[index];
       final min = asDouble(tier['min']!.text);
@@ -408,22 +404,32 @@ class _FeeDialogState extends State<_FeeDialog> {
         );
         return;
       }
+      tiers.add({
+        'min_value': round2(min),
+        'max_value': round2(max),
+        'percentage': round2(tierPercentage),
+        'fixed_value': round2(tierFixed),
+      });
+    }
+    tiers.sort(
+      (a, b) => asDouble(a['min_value']).compareTo(asDouble(b['min_value'])),
+    );
+    for (var index = 1; index < tiers.length; index++) {
+      final previousMax = asDouble(tiers[index - 1]['max_value']);
+      final currentMin = asDouble(tiers[index]['min_value']);
+      if (previousMax == 0 || currentMin <= previousMax) {
+        showError(
+          context,
+          'As faixas não podem se sobrepor. Ajuste os limites informados.',
+        );
+        return;
+      }
     }
     Navigator.pop(context, {
-      'name': _name.text.trim(),
       'marketplace': _marketplace,
       'percentage': round2(percentage),
       'fixed_value': round2(fixedValue),
-      'fee_tiers': _tiers
-          .map(
-            (tier) => {
-              'min_value': round2(asDouble(tier['min']!.text)),
-              'max_value': round2(asDouble(tier['max']!.text)),
-              'percentage': round2(asDouble(tier['percentage']!.text)),
-              'fixed_value': round2(asDouble(tier['fixed']!.text)),
-            },
-          )
-          .toList(),
+      'fee_tiers': tiers,
       'active': _active,
     });
   }
@@ -444,21 +450,13 @@ class _FeeDialogState extends State<_FeeDialog> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         LabeledField(
-          label: 'Nome',
-          required: true,
-          child: TextField(
-            controller: _name,
-            decoration: const InputDecoration(hintText: 'Ex: Taxa ML Padrão'),
-          ),
-        ),
-        const SizedBox(height: 15),
-        LabeledField(
           label: 'Marketplace',
           child: DropdownButtonFormField<String>(
             isExpanded: true,
             initialValue: _marketplace,
             items:
-                const [
+                {
+                  ...const [
                       'Mercado Livre',
                       'Shopee',
                       'Amazon',
@@ -466,7 +464,10 @@ class _FeeDialogState extends State<_FeeDialog> {
                       'Etsy',
                       'OLX',
                       'Outro',
-                    ]
+                    ],
+                  _marketplace,
+                }
+                    .toList()
                     .map(
                       (value) =>
                           DropdownMenuItem(value: value, child: Text(value)),

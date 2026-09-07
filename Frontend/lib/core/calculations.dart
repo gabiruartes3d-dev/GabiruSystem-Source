@@ -178,6 +178,13 @@ class MarketplaceFeeCalculation {
   final double finalPrice;
 }
 
+/// Nome exibido da taxa. A identificação da taxa é o próprio marketplace;
+/// não obrigamos o usuário a manter um segundo nome para a mesma informação.
+String marketplaceFeeLabel(Map<String, dynamic>? fee) {
+  final marketplace = fee?['marketplace']?.toString().trim() ?? '';
+  return marketplace.isEmpty ? 'Taxa de marketplace' : marketplace;
+}
+
 MarketplaceFeeCalculation calculateMarketplaceFee(
   Map<String, dynamic>? fee,
   double price,

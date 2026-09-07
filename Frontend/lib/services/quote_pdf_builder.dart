@@ -5,6 +5,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../core/formatters.dart';
+import '../core/calculations.dart';
 import 'card_installments.dart';
 import 'quote_naming.dart';
 
@@ -329,7 +330,7 @@ class QuotePdfBuilder {
                 if (feeValue > 0) ...[
                   pw.SizedBox(height: 4),
                   _totalRow(
-                    '${marketplaceFee?['name']?.toString() ?? 'Taxa'}:',
+                    '${marketplaceFeeLabel(marketplaceFee)}:',
                     feeValue,
                     dark,
                     dark,

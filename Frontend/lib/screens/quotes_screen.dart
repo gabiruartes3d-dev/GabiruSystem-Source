@@ -5,6 +5,7 @@ import 'package:printing/printing.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/api_client.dart';
+import '../core/calculations.dart';
 import '../core/formatters.dart';
 import '../core/product_kits.dart';
 import '../models/entity_catalog.dart';
@@ -1445,7 +1446,7 @@ class _QuoteWizardState extends State<_QuoteWizard> {
       'card_interest_value': _cardInterest,
       'payment_terms': _fixedPaymentTerms,
       'marketplace_fee_id': _feeId,
-      'marketplace_fee_name': _fee?['name'] ?? '',
+      'marketplace_fee_name': marketplaceFeeLabel(_fee),
       'valid_until': isoDate(_validUntil.text),
       'notes': _notes.text.trim(),
     });

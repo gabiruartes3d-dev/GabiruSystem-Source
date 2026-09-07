@@ -344,12 +344,12 @@ class _MarketplaceCalculatorScreenState
                                         initialValue: TextEditingValue(
                                           text: _fee == null
                                               ? ''
-                                              : '${_fee!['name']} (${_fee!['marketplace']})',
+                                              : marketplaceFeeLabel(_fee),
                                         ),
                                         displayStringForOption: (fee) =>
-                                            '${fee['name']} (${fee['marketplace']})',
+                                            marketplaceFeeLabel(fee),
                                         searchTextForOption: (fee) =>
-                                            '${fee['name'] ?? ''} ${fee['marketplace'] ?? ''}',
+                                            '${marketplaceFeeLabel(fee)} ${fee['marketplace'] ?? ''}',
                                         onSelected: (fee) => setState(
                                           () => _feeId =
                                               fee['id']?.toString() ?? '',

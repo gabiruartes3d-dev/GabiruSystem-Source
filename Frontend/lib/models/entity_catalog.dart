@@ -775,7 +775,6 @@ abstract final class EntityCatalog {
     singular: 'taxa',
     icon: Icons.storefront_outlined,
     fields: [
-      FieldSpec('name', 'Nome', required: true),
       FieldSpec('marketplace', 'Marketplace', required: true),
       FieldSpec(
         'percentage',

@@ -1,4 +1,5 @@
 import '../core/formatters.dart';
+import '../core/calculations.dart';
 
 String buildWhatsAppQuoteMessage({
   required Map<String, dynamic> quote,
@@ -85,7 +86,7 @@ String buildWhatsAppQuoteMessage({
     ..writeln('Subtotal: ${formatMoney(subtotal)}');
   if (feeValue > 0) {
     buffer.writeln(
-      '${_value(marketplaceFee?['name'], fallback: 'Taxa')}: ${formatMoney(feeValue)}',
+      '${marketplaceFeeLabel(marketplaceFee)}: ${formatMoney(feeValue)}',
     );
   }
   if (discount > 0) buffer.writeln('Desconto: -${formatMoney(discount)}');

@@ -61,11 +61,7 @@ class _MarketplaceCalculatorScreenState
   }
 
   Future<void> _manageFees() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => MarketplaceFeesScreen(api: widget.api),
-      ),
-    );
+    await MarketplaceFeesScreen.showManager(context, api: widget.api);
     if (mounted) await _load();
   }
 

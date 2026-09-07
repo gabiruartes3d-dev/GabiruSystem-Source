@@ -9,9 +9,10 @@ import '../widgets/legacy_form.dart';
 import '../widgets/responsive_page_header.dart';
 
 class MarketplaceFeesScreen extends StatefulWidget {
-  const MarketplaceFeesScreen({super.key, required this.api});
+  const MarketplaceFeesScreen({super.key, required this.api, this.onClose});
 
   final ApiClient api;
+  final VoidCallback? onClose;
 
   /// Formulário reutilizável para atalhos de criação de taxa.
   static Future<Map<String, dynamic>?> showFeeForm(
@@ -22,6 +23,25 @@ class MarketplaceFeesScreen extends StatefulWidget {
     barrierDismissible: false,
     builder: (_) => _FeeDialog(initial: initial),
   );
+
+  /// Abre a gestão de taxas no mesmo padrão de modal usado no cadastro.
+  static Future<void> showManager(BuildContext context, {required ApiClient api}) =>
+      showDialog<void>(
+        context: context,
+        builder: (dialogContext) => Dialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          child: SizedBox(
+            width: 1000,
+            height: 700,
+            child: MarketplaceFeesScreen(
+              api: api,
+              onClose: () => Navigator.of(dialogContext).pop(),
+            ),
+          ),
+        ),
+      );
 
   @override
   State<MarketplaceFeesScreen> createState() => _MarketplaceFeesScreenState();
@@ -134,6 +154,12 @@ class _MarketplaceFeesScreenState extends State<MarketplaceFeesScreen> {
                         icon: const Icon(Icons.add, size: 18),
                         label: const Text('Nova Taxa'),
                       ),
+                      if (widget.onClose != null)
+                        IconButton(
+                          onPressed: widget.onClose,
+                          icon: const Icon(Icons.close),
+                          tooltip: 'Fechar',
+                        ),
                     ],
                   ),
                   const SizedBox(height: 20),

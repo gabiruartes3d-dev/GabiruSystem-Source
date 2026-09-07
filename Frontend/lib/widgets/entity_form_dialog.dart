@@ -325,6 +325,8 @@ class _EntityFormDialogState extends State<EntityFormDialog> {
             ? const [PhoneInputFormatter()]
             : isCep
             ? const [CepInputFormatter()]
+            : money
+            ? const [MoneyInputFormatter()]
             : _shouldUseUpperCase(field)
             ? const [UpperCaseTextFormatter()]
             : null,

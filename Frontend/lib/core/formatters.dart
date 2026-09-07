@@ -128,6 +128,33 @@ class UpperCaseTextFormatter extends TextInputFormatter {
   }
 }
 
+/// Máscara monetária brasileira. O valor é digitado em centavos, evitando
+/// números ambíguos e mantendo o conteúdo compatível com [asDouble].
+class MoneyInputFormatter extends TextInputFormatter {
+  const MoneyInputFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final digits = newValue.text.replaceAll(RegExp(r'\D'), '');
+    if (digits.isEmpty) return const TextEditingValue();
+    final cents = int.tryParse(digits) ?? 0;
+    final whole = cents ~/ 100;
+    final decimal = (cents % 100).toString().padLeft(2, '0');
+    final groups = whole.toString().replaceAllMapped(
+      RegExp(r'(?=(\d{3})+(?!\d))'),
+      (_) => '.',
+    );
+    final text = '$groups,$decimal';
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+}
+
 String formatDate(Object? value) {
   final parsed = parseDate(value);
   if (parsed == null) return '—';

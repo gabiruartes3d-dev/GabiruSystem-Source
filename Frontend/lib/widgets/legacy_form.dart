@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/formatters.dart';
 import 'keyboard_shortcuts.dart';
 
 class LegacyModalShell extends StatelessWidget {
@@ -49,16 +50,15 @@ class LegacyModalShell extends StatelessWidget {
     final next = onNext ?? _primaryAction;
     if (next != null) {
       bindings[const SingleActivator(
-        LogicalKeyboardKey.arrowRight,
-        alt: true,
-      )] = next;
+            LogicalKeyboardKey.arrowRight,
+            alt: true,
+          )] =
+          next;
     }
     final previous = onPrevious;
     if (previous != null) {
-      bindings[const SingleActivator(
-        LogicalKeyboardKey.arrowLeft,
-        alt: true,
-      )] = previous;
+      bindings[const SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true)] =
+          previous;
     }
     return CallbackShortcuts(
       bindings: bindings,
@@ -299,6 +299,7 @@ class MoneyField extends StatelessWidget {
     controller: controller,
     enabled: enabled,
     keyboardType: const TextInputType.numberWithOptions(decimal: true),
+    inputFormatters: const [MoneyInputFormatter()],
     decoration: InputDecoration(
       labelText: labelText,
       prefixText: 'R\$ ',

@@ -48,6 +48,24 @@ class _AppShellState extends State<AppShell> {
   int _selected = -1;
   int? _shownUpdateCode;
 
+  Widget _animatedContent(Widget child) => AnimatedSwitcher(
+    duration: const Duration(milliseconds: 220),
+    reverseDuration: const Duration(milliseconds: 160),
+    switchInCurve: Curves.easeOutCubic,
+    switchOutCurve: Curves.easeInCubic,
+    transitionBuilder: (current, animation) {
+      final position = Tween<Offset>(
+        begin: const Offset(0.012, 0.018),
+        end: Offset.zero,
+      ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic));
+      return FadeTransition(
+        opacity: animation,
+        child: SlideTransition(position: position, child: current),
+      );
+    },
+    child: child,
+  );
+
   @override
   void initState() {
     super.initState();
@@ -639,13 +657,15 @@ class _AppShellState extends State<AppShell> {
                       ),
                       Expanded(
                         child: _selected < 0
-                            ? KeyedSubtree(
-                                key: ValueKey(
-                                  '${desktopItem.group}-${desktopItem.label}',
+                            ? _animatedContent(
+                                KeyedSubtree(
+                                  key: ValueKey(
+                                    '${desktopItem.group}-${desktopItem.label}',
+                                  ),
+                                  child: desktopItem.builder(),
                                 ),
-                                child: desktopItem.builder(),
                               )
-                            : content,
+                            : _animatedContent(content),
                       ),
                     ],
                   ),
@@ -757,7 +777,7 @@ class _AppShellState extends State<AppShell> {
               ),
             ),
           ),
-          body: content,
+          body: _animatedContent(content),
         );
       },
     );

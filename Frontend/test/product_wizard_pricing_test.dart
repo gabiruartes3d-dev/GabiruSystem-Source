@@ -23,6 +23,7 @@ void main() {
             categories: const [],
             equipments: const [],
             supplies: const [],
+            marketplaceFees: const [],
             company: const {},
             initial: const {
               'name': 'Produto salvo',
@@ -66,6 +67,7 @@ void main() {
             categories: const [],
             equipments: const [],
             supplies: const [],
+            marketplaceFees: const [],
             company: const {},
             initial: const {
               'name': 'Produto de teste',
@@ -123,6 +125,7 @@ void main() {
             categories: const [],
             equipments: const [],
             supplies: const [],
+            marketplaceFees: const [],
             company: const {},
             initial: const {
               'name': 'Dez peças por mesa',
@@ -190,6 +193,7 @@ void main() {
                   categories: const [],
                   equipments: const [],
                   supplies: const [],
+                  marketplaceFees: const [],
                   company: const {'hourly_rate': 60},
                   initial: const {
                     'name': 'Mesa com dez peças',

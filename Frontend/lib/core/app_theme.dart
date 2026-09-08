@@ -82,6 +82,16 @@ abstract final class AppTheme {
       useMaterial3: true,
       brightness: brightness,
       colorScheme: colors,
+      // Navegação com movimento curto e previsível: reforça a mudança de
+      // contexto sem atrasar formulários nem ocultar o conteúdo de destino.
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: FadeUpwardsPageTransitionsBuilder(),
+          TargetPlatform.windows: FadeUpwardsPageTransitionsBuilder(),
+          TargetPlatform.linux: FadeUpwardsPageTransitionsBuilder(),
+          TargetPlatform.macOS: FadeUpwardsPageTransitionsBuilder(),
+        },
+      ),
       scaffoldBackgroundColor: colors.surface,
       canvasColor: colors.surface,
       disabledColor: disabledText,
@@ -125,7 +135,10 @@ abstract final class AppTheme {
         backgroundColor: colors.surfaceContainer,
         indicatorColor: colors.primaryContainer,
         labelTextStyle: WidgetStatePropertyAll(
-          TextStyle(color: colors.onSurfaceVariant, fontWeight: FontWeight.w600),
+          TextStyle(
+            color: colors.onSurfaceVariant,
+            fontWeight: FontWeight.w600,
+          ),
         ),
         iconTheme: WidgetStatePropertyAll(
           IconThemeData(color: colors.onSurfaceVariant),

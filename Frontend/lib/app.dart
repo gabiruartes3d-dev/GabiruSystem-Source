@@ -220,18 +220,27 @@ class _AppGate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    late final Widget screen;
+    late final String screenKey;
     if (controller.initializing) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      screen = const Scaffold(body: Center(child: CircularProgressIndicator()));
+      screenKey = 'initializing';
+    } else if (controller.requiresBiometricUnlock ||
+        !controller.isAuthenticated) {
+      screen = LoginScreen(controller: controller);
+      screenKey = 'login';
+    } else if (controller.needsCompany) {
+      screen = CompanySetupScreen(controller: controller);
+      screenKey = 'company-setup';
+    } else {
+      screen = AppShell(controller: controller);
+      screenKey = 'app-shell';
     }
-    if (controller.requiresBiometricUnlock) {
-      return LoginScreen(controller: controller);
-    }
-    if (!controller.isAuthenticated) {
-      return LoginScreen(controller: controller);
-    }
-    if (controller.needsCompany) {
-      return CompanySetupScreen(controller: controller);
-    }
-    return AppShell(controller: controller);
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 240),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      child: KeyedSubtree(key: ValueKey(screenKey), child: screen),
+    );
   }
 }

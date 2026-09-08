@@ -1617,11 +1617,19 @@ app.MapPost("/api/products/optimize-existing-images", async (
 
         var relativePath = Path.GetRelativePath(uploadsDirectory, targetPath).Replace('\\', '/');
         var optimizedUrl = AbsoluteUploadUrl(context, relativePath);
-        await entityService.UpdateAsync("Product", product["id"]?.ToString() ?? string.Empty, new JsonObject
+        var updated = await entityService.UpdateAsync("Product", product["id"]?.ToString() ?? string.Empty, new JsonObject
         {
-            ["original_image_url"] = imageUrl,
             ["image_url"] = optimizedUrl
         }, user, cancellationToken);
+        if (updated is null)
+        {
+            skipped++;
+            continue;
+        }
+
+        // A nova imagem já está salva e vinculada ao produto. Somente neste
+        // ponto o WebP antigo pode ser excluído com segurança.
+        File.Delete(sourcePath);
         optimized++;
     }
     return Results.Ok(new { optimized, skipped });

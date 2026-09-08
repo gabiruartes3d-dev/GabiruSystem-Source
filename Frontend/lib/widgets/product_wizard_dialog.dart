@@ -1238,6 +1238,7 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
   );
 
   Widget _marketplaceFeesPicker() {
+    final colors = Theme.of(context).colorScheme;
     final fees = widget.marketplaceFees
         .where(
           (fee) =>
@@ -1259,9 +1260,29 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
           runSpacing: 8,
           children: fees.map((fee) {
             final id = fee['id']?.toString() ?? '';
+            final selected = _marketplaceFeeIds.contains(id);
             return FilterChip(
+              avatar: Icon(
+                Icons.storefront_outlined,
+                size: 17,
+                color: selected
+                    ? colors.onPrimaryContainer
+                    : colors.onSurfaceVariant,
+              ),
               label: Text(marketplaceFeeLabel(fee)),
-              selected: _marketplaceFeeIds.contains(id),
+              labelStyle: TextStyle(
+                color: selected ? colors.onPrimaryContainer : colors.onSurface,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              ),
+              selected: selected,
+              showCheckmark: true,
+              checkmarkColor: colors.onPrimaryContainer,
+              backgroundColor: colors.surfaceContainerHighest,
+              selectedColor: colors.primaryContainer,
+              side: BorderSide(
+                color: selected ? colors.primary : colors.outlineVariant,
+                width: selected ? 1.5 : 1,
+              ),
               onSelected: id.isEmpty
                   ? null
                   : (selected) => setState(() {

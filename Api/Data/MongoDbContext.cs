@@ -41,6 +41,9 @@ public sealed class MongoDbContext
     public IMongoCollection<EntityRecord> EntityRecords => database.GetCollection<EntityRecord>("entity_records");
     public IMongoCollection<SystemMigration> SystemMigrations => database.GetCollection<SystemMigration>("system_migrations");
 
+    // Extensões isoladas mantêm seus documentos fora de entity_records.
+    public IMongoCollection<T> ModuleCollection<T>(string name) => database.GetCollection<T>(name);
+
     public Task<IClientSessionHandle> StartSessionAsync(
         CancellationToken cancellationToken = default) =>
         database.Client.StartSessionAsync(cancellationToken: cancellationToken);

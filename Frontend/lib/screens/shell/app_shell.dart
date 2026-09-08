@@ -7,6 +7,7 @@ import '../../core/app_controller.dart';
 import '../../core/api_client.dart';
 import '../../core/formatters.dart';
 import '../../core/plan_catalog.dart';
+import '../../experimental/experimental_registry.dart';
 import '../../offline/local_database.dart';
 import '../../models/entity_catalog.dart';
 import '../../services/app_update_service.dart';
@@ -47,6 +48,12 @@ class _AppShellState extends State<AppShell> {
   // partir dele e o botão físico Voltar retorna para cá.
   int _selected = -1;
   int? _shownUpdateCode;
+  List<ExperimentalOption> _experimental = const [];
+
+  Future<void> _loadExperimental() async {
+    final options = await loadExperimentalOptions(widget.controller.api);
+    if (mounted) setState(() => _experimental = options);
+  }
 
   Widget _animatedContent(Widget child) => AnimatedSwitcher(
     duration: const Duration(milliseconds: 220),
@@ -69,6 +76,7 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
+    _loadExperimental();
     widget.controller.notifications.addListener(_notificationSelected);
     widget.controller.updates.addListener(_updateChanged);
     _updateChanged();
@@ -373,6 +381,16 @@ class _AppShellState extends State<AppShell> {
               widget.controller.canUsePlanFeature(item.feature!),
         )
         .toList();
+    permitted.addAll(
+      _experimental.map(
+        (option) => _NavItem(
+          'Opções em desenvolvimento',
+          option.label,
+          option.icon,
+          option.builder,
+        ),
+      ),
+    );
     const groupOrder = [
       'Início',
       'Produção',
@@ -380,6 +398,7 @@ class _AppShellState extends State<AppShell> {
       'Insumos e Estoque',
       'Gestão',
       'Sistema',
+      'Opções em desenvolvimento',
     ];
     return [
       for (final group in groupOrder)
@@ -810,14 +829,16 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
-  bool _showQuickAdd(String label) => !const {
-    'Dashboard',
-    'Dashboard SaaS',
-    'Notificações',
-    'Configurações',
-    'Auditoria',
-    'Relatórios',
-  }.contains(label);
+  bool _showQuickAdd(String label) =>
+      !_experimental.any((option) => option.label == label) &&
+      !const {
+        'Dashboard',
+        'Dashboard SaaS',
+        'Notificações',
+        'Configurações',
+        'Auditoria',
+        'Relatórios',
+      }.contains(label);
 }
 
 class _NavItem {
@@ -1300,6 +1321,7 @@ class _SidebarState extends State<_Sidebar> {
   }
 
   IconData _groupIcon(String group) => switch (group) {
+    'Opções em desenvolvimento' => Icons.science_outlined,
     'Início' => Icons.home_outlined,
     'Produção' => Icons.precision_manufacturing_outlined,
     'Cadastros' => Icons.library_add_outlined,

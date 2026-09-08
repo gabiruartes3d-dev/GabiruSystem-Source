@@ -10,6 +10,7 @@ using System.Threading.RateLimiting;
 using Gabiru.Api.Data;
 using Gabiru.Api.Models;
 using Gabiru.Api.Services;
+using Gabiru.Api.Integrations;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.AspNetCore.StaticFiles;
@@ -74,6 +75,7 @@ builder.Services.Configure<FormOptions>(options =>
 });
 builder.Services.AddScoped<AsaasService>();
 builder.Services.AddScoped<PlanPricingService>();
+builder.Services.AddExperimentalIntegrations(builder.Configuration);
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
     ?? ["http://localhost:5173", "http://127.0.0.1:5173"];
@@ -247,6 +249,7 @@ await using (var scope = app.Services.CreateAsyncScope())
 }
 
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok", service = "Gabiru.Api" }));
+app.MapExperimentalIntegrations();
 
 app.MapGet("/api/saas/plans", async (
     HttpContext context,

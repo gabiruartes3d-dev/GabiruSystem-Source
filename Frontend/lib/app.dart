@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'core/app_controller.dart';
 import 'core/app_theme.dart';
+import 'experimental/experimental_registry.dart';
 import 'screens/auth/forgot_password_screen.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/auth/register_screen.dart';
@@ -47,6 +48,7 @@ class GabiruApp extends StatelessWidget {
           child: _AppGate(controller: controller),
         ),
         routes: {
+          ...experimentalRoutes(controller.api),
           '/login': (_) => LoginScreen(controller: controller),
           '/register': (_) => RegisterScreen(controller: controller),
           '/forgot-password': (_) =>

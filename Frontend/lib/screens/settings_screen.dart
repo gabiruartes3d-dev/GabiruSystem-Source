@@ -14,7 +14,6 @@ import '../offline/local_database.dart';
 import '../services/local_backup_service.dart';
 import '../widgets/notification_settings_panel.dart';
 import '../widgets/app_update_panel.dart';
-import '../widgets/app_version_admin_panel.dart';
 import '../widgets/saas_plan_pricing_panel.dart';
 import '../widgets/feedback.dart';
 
@@ -688,11 +687,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       const SizedBox(height: 16),
       if (widget.controller.isSaasOwner) ...[
         SaasPlanPricingPanel(api: widget.controller.api),
-        const SizedBox(height: 16),
-        AppVersionAdminPanel(
-          api: widget.controller.api,
-          currentVersionCode: widget.controller.updates.installedVersionCode,
-        ),
         const SizedBox(height: 16),
       ],
       _OfflineDataPanel(

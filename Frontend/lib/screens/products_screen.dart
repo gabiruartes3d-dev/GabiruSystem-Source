@@ -547,109 +547,113 @@ class _ProductCard extends StatelessWidget {
     final image = item['image_url']?.toString();
     return Card(
       clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AspectRatio(
-            aspectRatio: 16 / 9,
-            child: image?.isNotEmpty == true
-                ? ColoredBox(
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.surfaceContainerHighest,
-                    child: Image.network(
-                      image!,
-                      fit: BoxFit.contain,
-                      cacheWidth: 720,
-                      filterQuality: FilterQuality.low,
-                      errorBuilder: (_, _, _) => const _ProductPlaceholder(),
-                    ),
-                  )
-                : const _ProductPlaceholder(),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        item['name']?.toString() ?? 'Produto',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
+      child: InkWell(
+        onTap: onDetails,
+        mouseCursor: SystemMouseCursors.click,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AspectRatio(
+              aspectRatio: 16 / 9,
+              child: image?.isNotEmpty == true
+                  ? ColoredBox(
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.surfaceContainerHighest,
+                      child: Image.network(
+                        image!,
+                        fit: BoxFit.contain,
+                        cacheWidth: 720,
+                        filterQuality: FilterQuality.low,
+                        errorBuilder: (_, _, _) => const _ProductPlaceholder(),
+                      ),
+                    )
+                  : const _ProductPlaceholder(),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          item['name']?.toString() ?? 'Produto',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                    ),
-                    PopupMenuButton<String>(
-                      padding: EdgeInsets.zero,
-                      icon: const Icon(Icons.more_vert, size: 18),
-                      onSelected: (value) =>
-                          value == 'edit' ? onEdit() : onDelete(),
-                      itemBuilder: (_) => const [
-                        EditRecordMenuItem(),
-                        DeleteRecordMenuItem(),
-                      ],
+                      PopupMenuButton<String>(
+                        padding: EdgeInsets.zero,
+                        icon: const Icon(Icons.more_vert, size: 18),
+                        onSelected: (value) =>
+                            value == 'edit' ? onEdit() : onDelete(),
+                        itemBuilder: (_) => const [
+                          EditRecordMenuItem(),
+                          DeleteRecordMenuItem(),
+                        ],
+                      ),
+                    ],
+                  ),
+                  if (item['category']?.toString().isNotEmpty == true) ...[
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        item['category'].toString(),
+                        style: const TextStyle(fontSize: 11),
+                      ),
                     ),
                   ],
-                ),
-                if (item['category']?.toString().isNotEmpty == true) ...[
-                  const SizedBox(height: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      item['category'].toString(),
-                      style: const TextStyle(fontSize: 11),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (asDouble(item['suggested_price']) > 0)
+                        _Tag(
+                          item['production_time_mode']?.toString() == 'batch'
+                              ? '${formatMoney(item['suggested_price'])}/peça'
+                              : formatMoney(item['suggested_price']),
+                          Theme.of(context).colorScheme.primary,
+                        ),
+                      if (item['production_time_mode']?.toString() == 'batch')
+                        _Tag(
+                          'Mesa: ${formatNumber(item['batch_quantity'])} peças',
+                          Theme.of(context).colorScheme.tertiary,
+                        ),
+                      _Tag(
+                        '📦 ${item['stock_quantity'] ?? 0} un',
+                        Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton(
+                      onPressed: onDetails,
+                      child: const Text('Ver detalhes'),
                     ),
                   ),
                 ],
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    if (asDouble(item['suggested_price']) > 0)
-                      _Tag(
-                        item['production_time_mode']?.toString() == 'batch'
-                            ? '${formatMoney(item['suggested_price'])}/peça'
-                            : formatMoney(item['suggested_price']),
-                        Theme.of(context).colorScheme.primary,
-                      ),
-                    if (item['production_time_mode']?.toString() == 'batch')
-                      _Tag(
-                        'Mesa: ${formatNumber(item['batch_quantity'])} peças',
-                        Theme.of(context).colorScheme.tertiary,
-                      ),
-                    _Tag(
-                      '📦 ${item['stock_quantity'] ?? 0} un',
-                      Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton(
-                    onPressed: onDetails,
-                    child: const Text('Ver detalhes'),
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

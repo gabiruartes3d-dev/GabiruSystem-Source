@@ -140,6 +140,41 @@ class _ProductsScreenState extends State<ProductsScreen> {
     }
   }
 
+  Future<void> _optimizeExistingImages() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Otimizar imagens WebP?'),
+        content: const Text(
+          'Serão criadas versões leves das imagens WebP já cadastradas. Os arquivos originais serão preservados.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Otimizar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      final result = await widget.api.optimizeExistingProductImages();
+      if (!mounted) return;
+      await _load();
+      if (!mounted) return;
+      showSuccess(
+        context,
+        '${result['optimized'] ?? 0} imagem(ns) otimizada(s).',
+      );
+    } catch (error) {
+      if (mounted) showError(context, error);
+    }
+  }
+
   Future<void> _edit(Map<String, dynamic> item) async {
     final values = await ProductWizardDialog.show(
       context,
@@ -354,6 +389,11 @@ class _ProductsScreenState extends State<ProductsScreen> {
                           onPressed: widget.onOpenCategories,
                           icon: const Icon(Icons.sell_outlined, size: 17),
                           label: const Text('Categorias'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _optimizeExistingImages,
+                          icon: const Icon(Icons.compress_outlined, size: 17),
+                          label: const Text('Otimizar imagens'),
                         ),
                         FilledButton.icon(
                           onPressed: _create,

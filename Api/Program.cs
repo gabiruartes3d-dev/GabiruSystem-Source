@@ -14,6 +14,9 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.AspNetCore.StaticFiles;
 using MongoDB.Driver;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats.Jpeg;
+using SixLabors.ImageSharp.Processing;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Logging.ClearProviders();
@@ -1570,6 +1573,58 @@ app.MapPost("/api/files", async (
         require3mf: is3mf);
     var url = AbsoluteUploadUrl(context, stored.RelativePath);
     return Results.Json(new JsonObject { ["file_url"] = url });
+}).RequireRateLimiting("upload");
+
+app.MapPost("/api/products/optimize-existing-images", async (
+    HttpContext context,
+    AuthService authService,
+    EntityService entityService,
+    CancellationToken cancellationToken) =>
+{
+    var user = await authService.GetCurrentUserAsync(context, cancellationToken);
+    if (user is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    if (user.CompanyId is null)
+        return Error(StatusCodes.Status422UnprocessableEntity, "Conclua o cadastro da loja antes de otimizar imagens.");
+
+    var products = await entityService.ListAsync("Product", user, null, null, 5000, 0, cancellationToken);
+    var optimized = 0;
+    var skipped = 0;
+    foreach (var product in products)
+    {
+        var imageUrl = product["image_url"]?.ToString() ?? string.Empty;
+        if (!imageUrl.EndsWith(".webp", StringComparison.OrdinalIgnoreCase) ||
+            !LocalUploadStorage.TryResolvePath(imageUrl, context.Request.Host.Host, uploadsDirectory, out var sourcePath) ||
+            !LocalUploadStorage.BelongsToCompany(sourcePath, user.CompanyId, uploadsDirectory))
+        {
+            skipped++;
+            continue;
+        }
+
+        var targetPath = Path.Combine(
+            Path.GetDirectoryName(sourcePath) ?? uploadsDirectory,
+            $"{Path.GetFileNameWithoutExtension(sourcePath)}_otimizada.jpg");
+        if (!File.Exists(targetPath))
+        {
+            await using var source = File.OpenRead(sourcePath);
+            using var image = await Image.LoadAsync(source, cancellationToken);
+            image.Mutate(operation => operation.Resize(new ResizeOptions
+            {
+                Mode = ResizeMode.Max,
+                Size = new Size(1600, 1600)
+            }));
+            await image.SaveAsync(targetPath, new JpegEncoder { Quality = 84 }, cancellationToken);
+        }
+
+        var relativePath = Path.GetRelativePath(uploadsDirectory, targetPath).Replace('\\', '/');
+        var optimizedUrl = AbsoluteUploadUrl(context, relativePath);
+        await entityService.UpdateAsync("Product", product["id"]?.ToString() ?? string.Empty, new JsonObject
+        {
+            ["original_image_url"] = imageUrl,
+            ["image_url"] = optimizedUrl
+        }, user, cancellationToken);
+        optimized++;
+    }
+    return Results.Ok(new { optimized, skipped });
 }).RequireRateLimiting("upload");
 
 app.MapPost("/api/files/delete", async (

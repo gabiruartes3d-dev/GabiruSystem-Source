@@ -95,22 +95,26 @@ class _ProductDetailDialogState extends State<ProductDetailDialog> {
 
   Future<void> _openModelFile(String value) async {
     final uri = Uri.tryParse(value);
-    if (uri == null || !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+    if (uri == null ||
+        !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Não foi possível baixar o arquivo 3MF.')),
+          const SnackBar(
+            content: Text('Não foi possível baixar o arquivo 3MF.'),
+          ),
         );
       }
     }
   }
 
   Future<void> _open3dViewer(String value) async {
-    final viewerUrl = Uri.parse(
-      'https://3dviewer.net/embed.html#model=$value',
-    );
-    if (!await launchUrl(viewerUrl, mode: LaunchMode.externalApplication) && mounted) {
+    final viewerUrl = Uri.parse('https://3dviewer.net/embed.html#model=$value');
+    if (!await launchUrl(viewerUrl, mode: LaunchMode.externalApplication) &&
+        mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Não foi possível abrir o visualizador 3D.')),
+        const SnackBar(
+          content: Text('Não foi possível abrir o visualizador 3D.'),
+        ),
       );
     }
   }
@@ -185,7 +189,9 @@ class _ProductDetailDialogState extends State<ProductDetailDialog> {
   @override
   Widget build(BuildContext context) {
     final product = widget.product;
-    final image = product['image_url']?.toString() ?? '';
+    final image = product['original_image_url']?.toString().isNotEmpty == true
+        ? product['original_image_url'].toString()
+        : product['image_url']?.toString() ?? '';
     final model3mfUrl = product['model_3mf_url']?.toString().trim() ?? '';
     final materials = _list(product['materials']);
     final additionalCosts = _list(product['other_costs_list']);

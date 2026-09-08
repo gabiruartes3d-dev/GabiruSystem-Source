@@ -351,15 +351,14 @@ class ApiClient extends ChangeNotifier {
   Future<Map<String, dynamic>> createAsaasPixPayment(
     String planTier, {
     required String cpfCnpj,
-  }) async =>
-      Map<String, dynamic>.from(
-        await request(
-              '/api/payments/asaas/pix',
-              method: 'POST',
-              body: {'planTier': planTier, 'cpfCnpj': cpfCnpj},
-            )
-            as Map,
-      );
+  }) async => Map<String, dynamic>.from(
+    await request(
+          '/api/payments/asaas/pix',
+          method: 'POST',
+          body: {'planTier': planTier, 'cpfCnpj': cpfCnpj},
+        )
+        as Map,
+  );
 
   Future<Map<String, dynamic>> cancelAsaasSubscription() async =>
       Map<String, dynamic>.from(
@@ -939,6 +938,12 @@ class ApiClient extends ChangeNotifier {
       body: {'file_url': fileUrl.trim()},
     );
   }
+
+  Future<Map<String, dynamic>> optimizeExistingProductImages() async =>
+      Map<String, dynamic>.from(
+        await request('/api/products/optimize-existing-images', method: 'POST')
+            as Map,
+      );
 
   Future<Map<String, dynamic>> publishAppVersion({
     required String fileName,

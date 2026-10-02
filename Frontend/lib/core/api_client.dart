@@ -21,6 +21,13 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+class _EntityListCacheEntry {
+  const _EntityListCacheEntry(this.items, this.expiresAt);
+
+  final List<Map<String, dynamic>> items;
+  final DateTime expiresAt;
+}
+
 class ApiClient extends ChangeNotifier {
   ApiClient({http.Client? client, LocalDatabase? localDatabase})
     : _client = client ?? http.Client(),
@@ -29,6 +36,7 @@ class ApiClient extends ChangeNotifier {
   static const _tokenKey = 'gabiru_access_token';
   static const _dataModeKey = 'gabiru_data_mode';
   static const _cachedUserKey = 'gabiru_cached_user';
+  static const _entityListCacheDuration = Duration(seconds: 45);
   static const _secureStorage = FlutterSecureStorage(
     aOptions: AndroidOptions(migrateWithBackup: true),
   );
@@ -41,11 +49,16 @@ class ApiClient extends ChangeNotifier {
   final LocalDatabase local;
   String? _token;
   String _scope = 'anonymous';
+  String _identity = '';
   DataMode _dataMode = DataMode.onlineSync;
   bool _online = true;
   bool _synchronizing = false;
+  int _entityListCacheGeneration = 0;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
   SyncSnapshot _sync = const SyncSnapshot();
+  final Map<String, _EntityListCacheEntry> _entityListCache = {};
+  final Map<String, Future<List<Map<String, dynamic>>>> _entityListRequests =
+      {};
 
   String get baseUrl => configuredBaseUrl.replaceFirst(RegExp(r'/$'), '');
   bool get hasToken => _token?.isNotEmpty == true;
@@ -89,22 +102,35 @@ class ApiClient extends ChangeNotifier {
     required String userId,
     String? companyId,
   }) async {
-    _scope = companyId?.trim().isNotEmpty == true
+    final nextScope = companyId?.trim().isNotEmpty == true
         ? companyId!.trim()
         : userId.trim();
+    final nextIdentity = userId.trim();
+    final scopeChanged = _scope != nextScope;
+    final identityChanged = _identity != nextIdentity;
+    _scope = nextScope;
+    _identity = nextIdentity;
+    if (scopeChanged || identityChanged) _invalidateEntityLists();
     local.configure(scope: _scope, mode: _dataMode);
     _refreshSyncSnapshot();
-    if (_online && _dataMode == DataMode.onlineSync) {
+    if ((scopeChanged || identityChanged) &&
+        _online &&
+        _dataMode == DataMode.onlineSync) {
       unawaited(synchronize());
     }
   }
 
   Future<int> setDataMode(DataMode mode, {bool copyCachedData = false}) async {
+    final modeChanged = _dataMode != mode;
+    if (!modeChanged && !(mode == DataMode.localOnly && copyCachedData)) {
+      return 0;
+    }
     var copied = 0;
     if (mode == DataMode.localOnly && copyCachedData) {
       copied = await local.copyOnlineDataToLocalOnly();
     }
     _dataMode = mode;
+    if (modeChanged) _invalidateEntityLists();
     final preferences = await SharedPreferences.getInstance();
     await preferences.setString(_dataModeKey, mode.name);
     local.configure(scope: _scope, mode: mode);
@@ -473,42 +499,87 @@ class ApiClient extends ChangeNotifier {
     String entity, {
     String sort = '-created_date',
     int limit = 500,
+    bool forceRefresh = false,
   }) async {
     final cached = _sortLocal(local.list(entity), sort).take(limit).toList();
     if (_dataMode == DataMode.localOnly) return cached;
     final path =
         '/api/entities/${Uri.encodeComponent(entity)}'
         '?sort=${Uri.encodeQueryComponent(sort)}&limit=$limit&skip=0';
+    final generation = _entityListCacheGeneration;
+    final requestKey = '$generation|$_identity|$_scope|$path';
+    final remoteCache = _entityListCache[requestKey];
+    if (!forceRefresh &&
+        remoteCache != null &&
+        remoteCache.expiresAt.isAfter(DateTime.now())) {
+      return _mergeRemoteList(entity, remoteCache.items, cached, sort, limit);
+    }
+
+    final pending = _entityListRequests.putIfAbsent(
+      requestKey,
+      () => _requestEntityList(path),
+    );
     try {
-      final result = (await request(path) as List)
-          .map((item) => Map<String, dynamic>.from(item as Map))
-          .toList();
-      final operations = local
-          .operations()
-          .where((operation) => operation['entity'] == entity)
-          .toList();
-      final deletedIds = operations
-          .where((operation) => operation['operation'] == 'delete')
-          .map((operation) => operation['record_id']?.toString())
-          .toSet();
-      result.removeWhere(
-        (record) => deletedIds.contains(record['id']?.toString()),
-      );
-      for (final pending in cached.where(
-        (record) => record['_pending_sync'] == true,
-      )) {
-        result.removeWhere(
-          (record) => record['id']?.toString() == pending['id']?.toString(),
+      final remote = await pending;
+      if (generation == _entityListCacheGeneration) {
+        _entityListCache[requestKey] = _EntityListCacheEntry(
+          remote,
+          DateTime.now().add(_entityListCacheDuration),
         );
-        result.add(pending);
       }
-      await local.replaceAll(entity, result);
-      return _sortLocal(result, sort).take(limit).toList();
+      return _mergeRemoteList(entity, remote, cached, sort, limit);
     } catch (error) {
       if (cached.isEmpty || !_isRetryable(error)) rethrow;
       _markOfflineError(error);
       return cached;
+    } finally {
+      if (identical(_entityListRequests[requestKey], pending)) {
+        _entityListRequests.remove(requestKey);
+      }
     }
+  }
+
+  Future<List<Map<String, dynamic>>> _requestEntityList(String path) async =>
+      (await request(path) as List)
+          .map((item) => Map<String, dynamic>.from(item as Map))
+          .toList();
+
+  Future<List<Map<String, dynamic>>> _mergeRemoteList(
+    String entity,
+    List<Map<String, dynamic>> remote,
+    List<Map<String, dynamic>> localRecords,
+    String sort,
+    int limit,
+  ) async {
+    final result = remote
+        .map((record) => Map<String, dynamic>.from(record))
+        .toList();
+    final operations = local
+        .operations()
+        .where((operation) => operation['entity'] == entity)
+        .toList();
+    final deletedIds = operations
+        .where((operation) => operation['operation'] == 'delete')
+        .map((operation) => operation['record_id']?.toString())
+        .toSet();
+    result.removeWhere(
+      (record) => deletedIds.contains(record['id']?.toString()),
+    );
+    for (final pending in localRecords.where(
+      (record) => record['_pending_sync'] == true,
+    )) {
+      result.removeWhere(
+        (record) => record['id']?.toString() == pending['id']?.toString(),
+      );
+      result.add(Map<String, dynamic>.from(pending));
+    }
+    await local.replaceAll(entity, result);
+    return _sortLocal(result, sort).take(limit).toList();
+  }
+
+  void _invalidateEntityLists() {
+    _entityListCacheGeneration++;
+    _entityListCache.clear();
   }
 
   Future<Map<String, dynamic>> getEntity(String entity, String id) async {
@@ -551,6 +622,7 @@ class ApiClient extends ChangeNotifier {
       '_pending_sync': _dataMode == DataMode.onlineSync,
     };
     await local.put(entity, localRecord);
+    _invalidateEntityLists();
     if (_dataMode == DataMode.localOnly) return localRecord;
     final operation = _newOperation(
       type: 'create',
@@ -579,6 +651,7 @@ class ApiClient extends ChangeNotifier {
       '_pending_sync': _dataMode == DataMode.onlineSync,
     };
     await local.put(entity, localRecord);
+    _invalidateEntityLists();
     if (_dataMode == DataMode.localOnly) return localRecord;
     final operation = _newOperation(
       type: 'update',
@@ -595,6 +668,7 @@ class ApiClient extends ChangeNotifier {
   Future<void> deleteEntity(String entity, String id) async {
     final previous = local.get(entity, id);
     await local.remove(entity, id);
+    _invalidateEntityLists();
     if (_dataMode == DataMode.localOnly) return;
     final operation = _newOperation(
       type: 'delete',
@@ -695,6 +769,7 @@ class ApiClient extends ChangeNotifier {
       return null;
     }
     final entity = operation['entity'].toString();
+    _invalidateEntityLists();
     final id = operation['record_id'].toString();
     final type = operation['operation'].toString();
     final values = Map<String, dynamic>.from(
@@ -822,6 +897,9 @@ class ApiClient extends ChangeNotifier {
           change.remove('entity');
           await local.put(entity, change);
         }
+      }
+      if ((payload['items'] as List? ?? const []).isNotEmpty) {
+        _invalidateEntityLists();
       }
       final serverTime =
           payload['server_time']?.toString() ??

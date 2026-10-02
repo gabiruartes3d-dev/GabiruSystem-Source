@@ -134,8 +134,6 @@ class NotificationPreferences {
 }
 
 class NotificationService extends ChangeNotifier {
-  static const _refreshInterval = Duration(hours: 1);
-
   NotificationService(
     this.api, {
     LocalNotificationService? localNotifications,
@@ -151,7 +149,6 @@ class NotificationService extends ChangeNotifier {
   NotificationPreferences _preferences = const NotificationPreferences();
   String _userId = '';
   bool _loading = false;
-  Timer? _refreshTimer;
   String? _pendingPayload;
   final Set<String> _activeAutomaticEventKeys = {};
 
@@ -183,20 +180,14 @@ class NotificationService extends ChangeNotifier {
   }
 
   Future<void> configureIdentity(String userId) async {
-    if (_userId == userId && _refreshTimer != null) return;
+    if (_userId == userId) return;
     _userId = userId;
     await refresh();
-    _refreshTimer?.cancel();
-    _refreshTimer = Timer.periodic(
-      _refreshInterval,
-      (_) => unawaited(refresh(silent: true)),
-    );
   }
 
   Future<bool> requestAndroidPermission() => _local.requestPermission();
 
   Future<void> resetForFirstUse() async {
-    _refreshTimer?.cancel();
     _userId = '';
     _notifications.clear();
     _reminders.clear();
@@ -850,7 +841,6 @@ class NotificationService extends ChangeNotifier {
 
   @override
   void dispose() {
-    _refreshTimer?.cancel();
     super.dispose();
   }
 }

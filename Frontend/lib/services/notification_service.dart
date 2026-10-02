@@ -134,6 +134,8 @@ class NotificationPreferences {
 }
 
 class NotificationService extends ChangeNotifier {
+  static const _refreshInterval = Duration(hours: 1);
+
   NotificationService(
     this.api, {
     LocalNotificationService? localNotifications,
@@ -181,11 +183,12 @@ class NotificationService extends ChangeNotifier {
   }
 
   Future<void> configureIdentity(String userId) async {
+    if (_userId == userId && _refreshTimer != null) return;
     _userId = userId;
     await refresh();
     _refreshTimer?.cancel();
     _refreshTimer = Timer.periodic(
-      const Duration(minutes: 15),
+      _refreshInterval,
       (_) => unawaited(refresh(silent: true)),
     );
   }

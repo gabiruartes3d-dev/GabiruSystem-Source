@@ -37,7 +37,8 @@ void main() {
     expect(message, contains('*TOTAL: R\$ 95,00*'));
     expect(message, contains('*Válido até:* 02/09/2026'));
     expect(message, contains('*Previsão de entrega:* 05/09/2026'));
-    expect(message, contains('*Condições:* 50% na aprovação.'));
+    expect(message, contains('*Condições:* 50% NA ENTRADA E 50% NA ENTREGA DO PEDIDO.'));
+    expect(message, contains('50% na aprovação.'));
     expect(message, isNot(contains('unit_cost')));
     expect(
       whatsAppPhoneForClient(const {'phone': '(71) 99999-0000'}),

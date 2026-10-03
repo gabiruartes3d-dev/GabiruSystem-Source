@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../core/api_client.dart';
 import '../core/calculations.dart';
@@ -211,13 +212,50 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
     final perPiece = item['calculation_basis']?.toString() != 'table';
     return sum + (perPiece && _isTableMode ? value * _piecesPerTable : value);
   });
-  double get _otherCost => _perPiece(_tableOtherCost);
-  double get _tableEnergyCost => _equipment == null
+  Map<String, dynamic> get _energyConfig =>
+      widget.company['energy_config'] is Map
+      ? Map<String, dynamic>.from(widget.company['energy_config'] as Map)
+      : <String, dynamic>{};
+  Map<String, dynamic>? get _officialTariff =>
+      _energyConfig['official_tariff'] is Map
+      ? Map<String, dynamic>.from(_energyConfig['official_tariff'] as Map)
+      : null;
+  double get _energyConsumptionKwh => _equipment == null
       ? 0
-      : asDouble(_equipment!['power_watts']) /
-            1000 *
-            _hours *
-            asDouble(_equipment!['energy_cost_per_kwh']);
+      : asDouble(_equipment!['power_watts']) / 1000 * _hours;
+  double get _gridTariff => _energyConfig['tariff_mode'] == 'manual'
+      ? asDouble(_energyConfig['manual_rate_per_kwh'])
+      : asDouble(_officialTariff?['totalPerKwh']) > 0
+      ? asDouble(_officialTariff?['totalPerKwh'])
+      : asDouble(_equipment?['energy_cost_per_kwh']);
+  double get _appliedEnergyRate {
+    if (_energyConfig['has_solar'] != true) return _gridTariff;
+    final gridShare = (asDouble(_energyConfig['grid_share_percent']) / 100)
+        .clamp(0, 1);
+    final ownShare = 1 - gridShare;
+    return gridShare * _gridTariff +
+        ownShare * asDouble(_energyConfig['own_energy_cost_per_kwh']);
+  }
+
+  bool get _energyConfigIncomplete =>
+      (_energyConfig['tariff_mode'] == 'manual' &&
+          asDouble(_energyConfig['manual_rate_per_kwh']) <= 0) ||
+      (_energyConfig['has_solar'] == true &&
+          (1 -
+                  (asDouble(_energyConfig['grid_share_percent']) / 100).clamp(
+                    0,
+                    1,
+                  )) >
+              0 &&
+          _energyConfig['own_energy_cost_per_kwh'] == null);
+  String get _energyConfigurationMessage =>
+      _energyConfig['tariff_mode'] == 'manual' &&
+          asDouble(_energyConfig['manual_rate_per_kwh']) <= 0
+      ? 'Informe uma tarifa manual maior que zero nas configurações de energia.'
+      : 'Defina o custo configurável da energia própria nas configurações para incluir corretamente a parcela solar.';
+  double get _otherCost => _perPiece(_tableOtherCost);
+  double get _tableEnergyCost =>
+      _equipment == null ? 0 : _energyConsumptionKwh * _appliedEnergyRate;
   double get _energyCost => _perPiece(_tableEnergyCost);
   double get _tableDepreciationCost {
     final life = asDouble(_equipment?['estimated_lifespan_hours']);
@@ -376,6 +414,13 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
   }
 
   void _save() {
+    if (_energyConfigIncomplete) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_energyConfigurationMessage)));
+      setState(() => _step = _steps.length - 1);
+      return;
+    }
     if (!_formKey.currentState!.validate()) {
       setState(() => _step = 0);
       return;
@@ -431,10 +476,15 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
       'batch_total_material_cost': double.parse(
         _tableMaterialCost.toStringAsFixed(2),
       ),
-      'total_energy_cost': double.parse(_energyCost.toStringAsFixed(2)),
-      'batch_total_energy_cost': double.parse(
-        _tableEnergyCost.toStringAsFixed(2),
-      ),
+      'total_energy_cost': _energyCost,
+      'batch_total_energy_cost': _tableEnergyCost,
+      'energy_consumption_kwh': _perPiece(_energyConsumptionKwh),
+      'energy_rate_per_kwh': _appliedEnergyRate,
+      'energy_source': _energyConfig['tariff_mode'] == 'manual'
+          ? 'manual'
+          : (_officialTariff == null ? 'equipment_manual' : 'ANEEL'),
+      'energy_tariff_valid_from': _officialTariff?['validFrom'],
+      'energy_tariff_valid_until': _officialTariff?['validUntil'],
       'total_depreciation_cost': double.parse(
         _depreciationCost.toStringAsFixed(2),
       ),
@@ -450,10 +500,8 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
       'total_labor_cost': round2(_laborCost),
       'batch_total_labor_cost': round2(_tableLaborCost),
       'total_dev_cost': double.parse(_developmentCost.toStringAsFixed(2)),
-      'total_production_cost': double.parse(_totalCost.toStringAsFixed(2)),
-      'batch_total_production_cost': double.parse(
-        _tableTotalCost.toStringAsFixed(2),
-      ),
+      'total_production_cost': _totalCost,
+      'batch_total_production_cost': _tableTotalCost,
       'stock_quantity': asDouble(_c['stock_quantity']!.text),
       'marketplace_fee_ids': _marketplaceFeeIds.toList(),
     });
@@ -1069,6 +1117,14 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
       const SizedBox(height: 16),
       _summaryCard([
         _Summary(
+          'Energia consumida',
+          '${NumberFormat('0.0000', 'pt_BR').format(_perPiece(_energyConsumptionKwh))} kWh/peça',
+        ),
+        _Summary(
+          'Tarifa aplicada',
+          'R\$ ${NumberFormat('0.00000', 'pt_BR').format(_appliedEnergyRate)}/kWh${_energyConfig['has_solar'] == true ? ' (média rede/solar)' : ''}',
+        ),
+        _Summary(
           _isTableMode
               ? 'Tempo total de mão de obra da mesa'
               : 'Tempo total de mão de obra',
@@ -1085,6 +1141,14 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
           '${formatMoney(companyHourlyRate(widget.company))}/hora',
         ),
       ]),
+      if (_energyConfigIncomplete)
+        Padding(
+          padding: EdgeInsets.only(top: 8),
+          child: Text(
+            _energyConfigurationMessage,
+            style: TextStyle(color: Colors.red),
+          ),
+        ),
       const SizedBox(height: 20),
       FormSection(
         title: 'Desenvolvimento (opcional)',

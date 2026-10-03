@@ -6,7 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('venda fiada cria conta a receber local vinculada ao cliente', () async {
+  test('venda fiada não cria lançamento financeiro automático removido', () async {
     SharedPreferences.setMockInitialValues({
       'gabiru_data_mode': DataMode.localOnly.name,
     });
@@ -29,14 +29,7 @@ void main() {
     });
 
     final entries = await api.list('FinancialEntry');
-    expect(entries, hasLength(1));
-    expect(entries.single['id'], 'sale-credit-${order['id']}');
-    expect(entries.single['type'], 'receivable');
-    expect(entries.single['client_id'], 'client-1');
-    expect(entries.single['client_name'], 'Cliente Teste');
-    expect(entries.single['value'], 125.50);
-    expect(entries.single['due_date'], '2026-09-30');
-    expect(entries.single['status'], 'pending');
+    expect(entries, isEmpty);
 
     await api.updateEntity('Order', order['id'].toString(), {
       'payment_method': 'pix',

@@ -838,9 +838,4 @@ class NotificationService extends ChangeNotifier {
       '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
 
   int _notificationId(String value) => value.hashCode & 0x7fffffff;
-
-  @override
-  void dispose() {
-    super.dispose();
-  }
 }

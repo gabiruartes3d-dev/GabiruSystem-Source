@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/calculations.dart';
@@ -337,17 +338,31 @@ class _ProductDetailDialogState extends State<ProductDetailDialog> {
                 ),
                 const SizedBox(height: 14),
                 if (_selectedTab == 0)
-                  _CostBreakdown(
-                    values: [
-                      ('Materiais', _materialsCost),
-                      ('Energia', _energyCost),
-                      ('Depreciação', _depreciationCost),
-                      ('Custo operacional', _operationalCost),
-                      ('Mão de obra', _laborCost),
-                      ('Desenvolvimento', _developmentCost),
-                      ('Outros custos', _otherCosts),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _CostBreakdown(
+                        values: [
+                          ('Materiais', _materialsCost),
+                          ('Energia', _energyCost),
+                          ('Depreciação', _depreciationCost),
+                          ('Custo operacional', _operationalCost),
+                          ('Mão de obra', _laborCost),
+                          ('Desenvolvimento', _developmentCost),
+                          ('Outros custos', _otherCosts),
+                        ],
+                        total: _totalCost,
+                      ),
+                      if (widget.product['energy_consumption_kwh'] != null &&
+                          widget.product['energy_rate_per_kwh'] != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(
+                            '${NumberFormat('0.0000', 'pt_BR').format(asDouble(widget.product['energy_consumption_kwh']))} kWh × R\$ ${NumberFormat('0.00000', 'pt_BR').format(asDouble(widget.product['energy_rate_per_kwh']))}/kWh • ${widget.product['energy_source'] ?? 'tarifa salva na precificação'}',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
                     ],
-                    total: _totalCost,
                   )
                 else
                   _FinancialSummary(
@@ -486,7 +501,7 @@ String _text(Object? value, [String fallback = '—']) {
 }
 
 String _formatDuration(double totalMinutes) {
-  final minutes = totalMinutes.round().clamp(0, 100000000) as int;
+  final minutes = totalMinutes.round().clamp(0, 100000000);
   final hours = minutes ~/ 60;
   final remainingMinutes = minutes % 60;
   if (hours == 0) return '$remainingMinutes min';

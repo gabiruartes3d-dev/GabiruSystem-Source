@@ -12,6 +12,7 @@ using Gabiru.Api.Data;
 using Gabiru.Api.Models;
 using Gabiru.Api.Services;
 using Gabiru.Api.Integrations;
+using Gabiru.Api.Integrations.Energy;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.AspNetCore.StaticFiles;
@@ -80,6 +81,12 @@ builder.Services.AddSingleton<RuntimeMetricsService>();
 builder.Services.AddSingleton<OfflineLicenseService>();
 builder.Services.AddSingleton<AzureManagementService>();
 builder.Services.AddHttpClient();
+builder.Services.AddScoped<AneelTariffRepository>();
+builder.Services.AddHttpClient<AneelTariffService>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(45);
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("GabiruSystem/1.0 (ANEEL public data import)");
+});
 builder.Services.Configure<FormOptions>(options =>
 {
     options.MultipartBodyLengthLimit = 26L * 1024 * 1024;
@@ -125,6 +132,15 @@ builder.Services.AddRateLimiter(options =>
         {
             PermitLimit = 12,
             Window = TimeSpan.FromMinutes(10),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        }));
+    options.AddPolicy("energy-import", context => RateLimitPartition.GetFixedWindowLimiter(
+        $"energy-import:{context.Connection.RemoteIpAddress}",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 1,
+            Window = TimeSpan.FromSeconds(30),
             QueueLimit = 0,
             AutoReplenishment = true
         }));
@@ -259,10 +275,49 @@ await using (var scope = app.Services.CreateAsyncScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<MongoDbContext>();
     await db.InitializeAsync();
+    await scope.ServiceProvider.GetRequiredService<AneelTariffRepository>().EnsureIndexesAsync(CancellationToken.None);
 }
 
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok", service = "Gabiru.Api" }));
 app.MapExperimentalIntegrations();
+
+var energyTariffs = app.MapGroup("/api/energy/tariffs");
+energyTariffs.MapGet("/current", async (string cnpj, HttpContext context, AuthService auth, AneelTariffRepository repository, CancellationToken ct) =>
+{
+    if (await auth.GetCurrentUserAsync(context, ct) is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    var digits = new string(cnpj.Where(char.IsDigit).ToArray());
+    if (digits.Length != 14) return Error(StatusCodes.Status400BadRequest, "CNPJ da distribuidora inválido.");
+    return Results.Json(await repository.CurrentAsync(digits, ct));
+});
+energyTariffs.MapGet("/history", async (string cnpj, HttpContext context, AuthService auth, AneelTariffRepository repository, CancellationToken ct) =>
+{
+    if (await auth.GetCurrentUserAsync(context, ct) is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    var digits = new string(cnpj.Where(char.IsDigit).ToArray());
+    if (digits.Length != 14) return Error(StatusCodes.Status400BadRequest, "CNPJ da distribuidora inválido.");
+    return Results.Json(await repository.HistoryAsync(digits, ct));
+});
+energyTariffs.MapPost("/update", async (AneelTariffImportRequest request, HttpContext context, AuthService auth, AneelTariffService service, CancellationToken ct) =>
+{
+    var user = await auth.GetCurrentUserAsync(context, ct);
+    if (user is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    if (!user.DonoDoSaas && !string.Equals(user.Role, "admin", StringComparison.OrdinalIgnoreCase))
+        return Error(StatusCodes.Status403Forbidden, "Somente administradores podem atualizar a base oficial de tarifas.");
+    try
+    {
+        var result = await service.ImportAsync(request.Cnpj, user.Id, ct);
+        return Results.Ok(new { imported = result.Imported, skipped_recent = result.SkippedRecent, source = AneelTariffService.DatasetUrl, updated_at = DateTime.UtcNow });
+    }
+    catch (ArgumentException e) { return Error(StatusCodes.Status400BadRequest, e.Message); }
+    catch (Exception) { return Error(StatusCodes.Status502BadGateway, "Não foi possível atualizar os dados da ANEEL. Consulte o log administrativo para detalhes."); }
+}).RequireRateLimiting("energy-import");
+energyTariffs.MapGet("/logs", async (HttpContext context, AuthService auth, AneelTariffRepository repository, CancellationToken ct) =>
+{
+    var user = await auth.GetCurrentUserAsync(context, ct);
+    if (user is null) return Error(StatusCodes.Status401Unauthorized, "Autenticação necessária.");
+    if (!user.DonoDoSaas && !string.Equals(user.Role, "admin", StringComparison.OrdinalIgnoreCase))
+        return Error(StatusCodes.Status403Forbidden, "Acesso restrito a administradores.");
+    return Results.Json(await repository.LogsAsync(ct));
+});
 
 app.MapGet("/api/saas/plans", async (
     HttpContext context,

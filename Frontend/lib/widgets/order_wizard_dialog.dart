@@ -216,17 +216,15 @@ class _OrderWizardDialogState extends State<OrderWizardDialog> {
   );
   double get _energyCost => _plannedItems.isEmpty || _equipment == null
       ? 0
-      : round2(
-          _plannedItems.fold<double>(0, (sum, item) {
-            final product = _productForItem(item);
-            final hours = _productionHoursForItem(item, product);
-            return sum +
-                asDouble(_equipment?['power_watts']) /
-                    1000 *
-                    hours *
-                    asDouble(_equipment?['energy_cost_per_kwh']);
-          }),
-        );
+      : _plannedItems.fold<double>(0, (sum, item) {
+          final product = _productForItem(item);
+          final hours = _productionHoursForItem(item, product);
+          final rate = asDouble(product?['energy_rate_per_kwh']) > 0
+              ? asDouble(product?['energy_rate_per_kwh'])
+              : asDouble(_equipment?['energy_cost_per_kwh']);
+          return sum +
+              asDouble(_equipment?['power_watts']) / 1000 * hours * rate;
+        });
   double get _depreciationCost {
     if (_product == null || _equipment == null) return 0;
     final life = asDouble(_equipment?['estimated_lifespan_hours']);
@@ -240,8 +238,7 @@ class _OrderWizardDialogState extends State<OrderWizardDialog> {
     );
   }
 
-  double get _totalCost =>
-      round2(_materialCost + _energyCost + _depreciationCost);
+  double get _totalCost => _materialCost + _energyCost + _depreciationCost;
   double get _totalPrice => round2(
     _unitPrice * _qty +
         _extraItems.fold<double>(0, (sum, item) {

@@ -75,11 +75,12 @@ class _ProductsScreenState extends State<ProductsScreen> {
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _loading = false;
           _hasLoaded = true;
         });
+      }
     }
   }
 

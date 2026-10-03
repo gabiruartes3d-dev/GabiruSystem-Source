@@ -24,10 +24,7 @@ class _FinancialScreenState extends State<FinancialScreen> {
   bool _hasLoaded = false;
   bool _showSales = false;
   late DateTime _referenceMonth;
-  String _type = '',
-      _status = '',
-      _category = '',
-      _sort = 'recent';
+  String _type = '', _status = '', _category = '', _sort = 'recent';
   @override
   void initState() {
     super.initState();
@@ -60,7 +57,12 @@ class _FinancialScreenState extends State<FinancialScreen> {
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
-      if (mounted) setState(() { _loading = false; _hasLoaded = true; });
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _hasLoaded = true;
+        });
+      }
     }
   }
 
@@ -99,16 +101,17 @@ class _FinancialScreenState extends State<FinancialScreen> {
   DateTime _financialDate(Map<String, dynamic> item) =>
       DateTime.tryParse(
         (item['status'] == 'paid'
-                ? item['paid_date'] ?? item['due_date']
-                : item['due_date'] ?? item['created_date'])
-            ?.toString() ??
+                    ? item['paid_date'] ?? item['due_date']
+                    : item['due_date'] ?? item['created_date'])
+                ?.toString() ??
             '',
       ) ??
       DateTime.fromMillisecondsSinceEpoch(0);
 
   bool _isInReferenceMonth(Map<String, dynamic> item) {
     final date = _financialDate(item).toLocal();
-    return date.year == _referenceMonth.year && date.month == _referenceMonth.month;
+    return date.year == _referenceMonth.year &&
+        date.month == _referenceMonth.month;
   }
 
   void _changeReferenceMonth(int offset) {
@@ -131,37 +134,6 @@ class _FinancialScreenState extends State<FinancialScreen> {
     return filters.join('  •  ');
   }
 
-  List<_MonthlyFinancialSummary> get _monthlySummary {
-    final today = DateTime.now();
-    final buckets = <String, _MonthlyFinancialSummary>{
-      for (var offset = 5; offset >= 0; offset--)
-        _monthKey(DateTime(today.year, today.month - offset)): _MonthlyFinancialSummary(
-          month: DateTime(today.year, today.month - offset),
-        ),
-    };
-    for (final item in _items) {
-      if (item['status'] == 'cancelled') continue;
-      final date = DateTime.tryParse(
-        (item['status'] == 'paid'
-                ? item['paid_date'] ?? item['due_date']
-                : item['due_date'] ?? item['created_date'])
-            ?.toString() ??
-            '',
-      );
-      if (date == null) continue;
-      final summary = buckets[_monthKey(date)];
-      if (summary == null) continue;
-      final value = asDouble(item['value']);
-      if (item['type'] == 'receivable') {
-        summary.income += value;
-      } else if (item['type'] == 'payable') {
-        summary.expenses += value;
-        if (item['status'] != 'paid') summary.debt += value;
-      }
-    }
-    return buckets.values.toList();
-  }
-
   Future<void> _open([Map<String, dynamic>? item]) async {
     final values = await showDialog<Map<String, dynamic>>(
       context: context,
@@ -171,7 +143,9 @@ class _FinancialScreenState extends State<FinancialScreen> {
     if (values == null || !mounted) return;
     try {
       if (item == null) {
-        final installments = asDouble(values['installments']).toInt().clamp(1, 120);
+        final installments = asDouble(
+          values['installments'],
+        ).toInt().clamp(1, 120);
         final dueDate = parseDate(values['due_date']);
         if (installments > 1 && dueDate == null) {
           showError(context, 'Selecione a data da primeira parcela.');
@@ -187,7 +161,8 @@ class _FinancialScreenState extends State<FinancialScreen> {
             final installmentDueDate = _addMonthsKeepingDay(dueDate!, index);
             await widget.api.createEntity('FinancialEntry', {
               ...values,
-              'description': '${values['description']} (${index + 1}/$installments)',
+              'description':
+                  '${values['description']} (${index + 1}/$installments)',
               'value': amountCents / 100,
               'due_date': installmentDueDate.toIso8601String().substring(0, 10),
               'installment_group': group,
@@ -395,8 +370,12 @@ class _FinancialScreenState extends State<FinancialScreen> {
                           runSpacing: 8,
                           children: [
                             OutlinedButton.icon(
-                              onPressed: () => setState(() => _showSales = true),
-                              icon: const Icon(Icons.shopping_cart_outlined, size: 18),
+                              onPressed: () =>
+                                  setState(() => _showSales = true),
+                              icon: const Icon(
+                                Icons.shopping_cart_outlined,
+                                size: 18,
+                              ),
                               label: const Text('Vendas'),
                             ),
                             FilledButton.icon(
@@ -415,7 +394,9 @@ class _FinancialScreenState extends State<FinancialScreen> {
                       onNext: () => _changeReferenceMonth(1),
                       onCurrent: () {
                         final now = DateTime.now();
-                        setState(() => _referenceMonth = DateTime(now.year, now.month));
+                        setState(
+                          () => _referenceMonth = DateTime(now.year, now.month),
+                        );
                       },
                     ),
                     const SizedBox(height: 18),
@@ -507,7 +488,9 @@ class _FinancialScreenState extends State<FinancialScreen> {
                               'Os filtros abaixo são aplicados somente aos lançamentos de ${_monthLabel(_referenceMonth)}.',
                               style: TextStyle(
                                 fontSize: 12,
-                                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
                               ),
                             ),
                             const SizedBox(height: 12),
@@ -523,7 +506,8 @@ class _FinancialScreenState extends State<FinancialScreen> {
                                   children: [
                                     AppSearchField(
                                       controller: _search,
-                                      hintText: 'Buscar descrição ou cliente...',
+                                      hintText:
+                                          'Buscar descrição ou cliente...',
                                     ),
                                     const SizedBox(height: 16),
                                     Wrap(
@@ -563,7 +547,8 @@ class _FinancialScreenState extends State<FinancialScreen> {
                                               for (final c
                                                   in _items
                                                       .map(
-                                                        (e) => e['category']
+                                                        (e) =>
+                                                            e['category']
                                                                 ?.toString() ??
                                                             '',
                                                       )
@@ -599,7 +584,9 @@ class _FinancialScreenState extends State<FinancialScreen> {
                               _activeFiltersDescription,
                               style: TextStyle(
                                 fontSize: 12,
-                                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
                               ),
                             ),
                           ],
@@ -644,8 +631,7 @@ class _FinancialScreenState extends State<FinancialScreen> {
     Map<String, String> items,
     ValueChanged<String> onChanged, {
     required double width,
-  }
-  ) => SizedBox(
+  }) => SizedBox(
     width: width,
     child: DropdownButtonFormField<String>(
       isExpanded: true,
@@ -800,7 +786,7 @@ DateTime _addMonthsKeepingDay(DateTime date, int monthsToAdd) {
   return DateTime(
     monthStart.year,
     monthStart.month,
-    date.day.clamp(1, lastDay) as int,
+    date.day.clamp(1, lastDay),
   );
 }
 
@@ -918,15 +904,17 @@ class _FinancialTag extends StatelessWidget {
           child: Text(
             label,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color),
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
           ),
         ),
       ],
     ),
   );
 }
-
-String _monthKey(DateTime value) => '${value.year}-${value.month.toString().padLeft(2, '0')}';
 
 class _MonthlyFinancialSummary {
   _MonthlyFinancialSummary({required this.month});
@@ -1076,7 +1064,11 @@ class _MonthlyValue extends StatelessWidget {
       Expanded(child: Text(label, style: const TextStyle(fontSize: 12))),
       Text(
         formatMoney(value),
-        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: color),
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: color,
+        ),
       ),
     ],
   );

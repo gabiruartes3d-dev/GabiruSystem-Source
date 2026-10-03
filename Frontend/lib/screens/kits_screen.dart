@@ -62,11 +62,12 @@ class _KitsScreenState extends State<KitsScreen> {
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _loading = false;
           _hasLoaded = true;
         });
+      }
     }
   }
 

@@ -9,19 +9,20 @@ import 'package:intl/intl.dart';
 import '../core/app_controller.dart';
 import '../core/api_client.dart';
 import '../core/calculations.dart';
-import '../core/plan_catalog.dart';
 import '../offline/local_database.dart';
 import '../services/local_backup_service.dart';
 import '../widgets/notification_settings_panel.dart';
 import '../widgets/app_update_panel.dart';
 import '../widgets/saas_plan_pricing_panel.dart';
 import '../widgets/feedback.dart';
+import '../widgets/energy_settings_panel.dart';
 
 bool isValidCpfCnpj(String value) {
   final digits = value.replaceAll(RegExp(r'\D'), '');
   if ((digits.length != 11 && digits.length != 14) ||
-      RegExp(r'^(\d)\1+$').hasMatch(digits))
+      RegExp(r'^(\d)\1+$').hasMatch(digits)) {
     return false;
+  }
   final numbers = digits.split('').map(int.parse).toList();
   int check(List<int> weights) {
     final sum = List.generate(
@@ -681,6 +682,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const SizedBox(height: 16),
       ],
+      EnergySettingsPanel(controller: widget.controller),
+      const SizedBox(height: 16),
       NotificationSettingsPanel(service: widget.controller.notifications),
       const SizedBox(height: 16),
       AppUpdatePanel(service: widget.controller.updates),
@@ -1354,8 +1357,9 @@ Future<void> _showAsaasPixDialog(
                                       .replaceFirst('Exception: ', ''),
                                 );
                               } finally {
-                                if (dialogContext.mounted)
+                                if (dialogContext.mounted) {
                                   setDialogState(() => loading = false);
+                                }
                               }
                             },
                       icon: const Icon(Icons.refresh_outlined),
@@ -1428,8 +1432,9 @@ Future<void> _showAsaasPixDialog(
                             ),
                           );
                         } finally {
-                          if (dialogContext.mounted)
+                          if (dialogContext.mounted) {
                             setDialogState(() => loading = false);
+                          }
                         }
                       },
                 icon: loading

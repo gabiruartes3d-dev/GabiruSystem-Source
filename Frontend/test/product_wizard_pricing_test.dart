@@ -108,7 +108,8 @@ void main() {
     await tester.pump();
     expect(tester.widget<TextFormField>(price).controller?.text, '150.00');
 
-    await tester.enterText(price, '125');
+    // MoneyInputFormatter receives digits as cents, so 125,00 is 12500.
+    await tester.enterText(price, '12500');
     await tester.pump();
     expect(tester.widget<TextFormField>(margin).controller?.text, '25.00');
   });
@@ -252,5 +253,72 @@ void main() {
     expect(unitMaterial['total_cost'], 1.2);
     expect(tableMaterial['quantity'], 100);
     expect(tableMaterial['total_cost'], 12);
+  });
+
+  testWidgets('usa tarifa oficial e preserva precisão no custo de energia', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1100, 1050));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    Map<String, dynamic>? saved;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: FilledButton(
+              onPressed: () async {
+                saved = await ProductWizardDialog.show(
+                  context,
+                  api: ApiClient(),
+                  categories: const [],
+                  equipments: const [
+                    {
+                      'id': 'printer-1',
+                      'name': 'Impressora teste',
+                      'power_watts': 180,
+                      'energy_cost_per_kwh': .10,
+                    },
+                  ],
+                  supplies: const [],
+                  marketplaceFees: const [],
+                  company: const {
+                    'energy_config': {
+                      'tariff_mode': 'automatic',
+                      'official_tariff': {
+                        'totalPerKwh': .87773,
+                        'validFrom': '2026-04-22',
+                        'validUntil': '2027-04-21',
+                      },
+                    },
+                  },
+                  initial: const {
+                    'name': 'Peça de teste',
+                    'equipment_id': 'printer-1',
+                    'print_time_hours': 1,
+                    'margin_percent': 30,
+                  },
+                );
+              },
+              child: const Text('Abrir'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Abrir'));
+    await tester.pumpAndSettle();
+    for (var step = 0; step < 5; step++) {
+      await tester.tap(find.widgetWithText(FilledButton, 'Próximo'));
+      await tester.pump();
+    }
+    await tester.tap(find.widgetWithText(FilledButton, 'Salvar'));
+    await tester.pumpAndSettle();
+
+    expect(saved!['energy_consumption_kwh'], closeTo(.180, 1e-12));
+    expect(saved!['energy_rate_per_kwh'], .87773);
+    expect(saved!['total_energy_cost'], closeTo(.1579914, 1e-12));
+    expect(saved!['energy_source'], 'ANEEL');
   });
 }

@@ -66,6 +66,7 @@ class _SaasDeletionApi extends ApiClient {
     String entity, {
     String sort = '-created_date',
     int limit = 500,
+    bool forceRefresh = false,
   }) async => [
     {
       'id': 'company-1',

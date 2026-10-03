@@ -682,64 +682,6 @@ class ApiClient extends ChangeNotifier {
     await _pushOperation(operation);
   }
 
-  Future<void> _syncCreditFinancialEntryLocally(
-    Map<String, dynamic> order,
-  ) async {
-    final orderId = order['id']?.toString() ?? '';
-    if (orderId.isEmpty) return;
-    final entryId = 'sale-credit-$orderId';
-    if (order['payment_method']?.toString() != 'fiado') {
-      await local.remove('FinancialEntry', entryId);
-      return;
-    }
-
-    final existing = local.get('FinancialEntry', entryId);
-    final now = DateTime.now().toUtc().toIso8601String();
-    final clientName = order['client_name']?.toString().trim();
-    final orderNumber = order['order_number']?.toString().trim();
-    final reference = orderNumber?.isNotEmpty == true
-        ? orderNumber!
-        : orderId
-              .substring(0, orderId.length < 8 ? orderId.length : 8)
-              .toUpperCase();
-    final value = _numericValue(
-      order['total_price'] ?? order['total_value'] ?? order['total'],
-    );
-    final entry = <String, dynamic>{
-      ...?existing,
-      'id': entryId,
-      'type': 'receivable',
-      'description':
-          'Fiado - ${clientName?.isNotEmpty == true ? clientName : 'Cliente'} - Venda $reference',
-      'category': 'Venda',
-      'value': value,
-      'due_date': order['credit_due_date'],
-      'status': existing?['status']?.toString() ?? 'pending',
-      'payment_method': 'fiado',
-      'installments': 1,
-      'order_id': orderId,
-      'client_id': order['client_id'],
-      'client_name': order['client_name'],
-      'client_phone': order['client_phone'],
-      'origin': 'sale_credit',
-      'created_date': existing?['created_date']?.toString() ?? now,
-      'updated_date': now,
-      'version': existing?['version'] ?? 0,
-      '_pending_sync': false,
-    };
-    await local.put('FinancialEntry', entry);
-  }
-
-  double _numericValue(Object? value) {
-    if (value is num) return value.toDouble();
-    final text = value?.toString().trim() ?? '';
-    if (text.contains(',')) {
-      return double.tryParse(text.replaceAll('.', '').replaceAll(',', '.')) ??
-          0;
-    }
-    return double.tryParse(text) ?? 0;
-  }
-
   Map<String, dynamic> _newOperation({
     required String type,
     required String entity,

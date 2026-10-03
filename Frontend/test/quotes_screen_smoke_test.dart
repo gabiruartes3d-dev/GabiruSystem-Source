@@ -27,6 +27,7 @@ class _FakeApiClient extends ApiClient {
     String entity, {
     String sort = '-created_date',
     int limit = 500,
+    bool forceRefresh = false,
   }) async => switch (entity) {
     'Quote' => [
       {

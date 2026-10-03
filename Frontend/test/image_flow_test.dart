@@ -7,11 +7,11 @@ import 'package:gabiru_app/widgets/image_crop_dialog.dart';
 import 'package:image/image.dart' as image_lib;
 
 void main() {
-  test('preserva a extensão ao nomear a imagem recortada', () {
-    expect(croppedImageFileName('produto.jpg'), 'produto_recortada.jpg');
+  test('nomeia a imagem recortada com a extensão PNG de saída', () {
+    expect(croppedImageFileName('produto.jpg'), 'produto_recortada.png');
     expect(
       croppedImageFileName(r'C:\fotos\peça final.PNG'),
-      'peça final_recortada.PNG',
+      'peça final_recortada.png',
     );
     expect(croppedImageFileName('produto'), 'produto_recortada.png');
   });

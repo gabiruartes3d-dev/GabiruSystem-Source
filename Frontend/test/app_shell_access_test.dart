@@ -35,6 +35,10 @@ void main() {
     tester,
   ) async {
     await renderShell(tester, saasOwner: false);
+    await tester.tap(find.text('Produção'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sistema'));
+    await tester.pumpAndSettle();
 
     expect(find.text('Pedidos'), findsOneWidget);
     expect(find.text('Configurações'), findsOneWidget);
@@ -46,6 +50,10 @@ void main() {
     tester,
   ) async {
     await renderShell(tester, saasOwner: true);
+    await tester.tap(find.text('Produção'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sistema'));
+    await tester.pumpAndSettle();
 
     expect(find.text('Pedidos'), findsOneWidget);
     expect(find.text('Configurações'), findsOneWidget);
@@ -57,6 +65,8 @@ void main() {
     'plano gratuito mantém recursos básicos e esconde módulos pagos',
     (tester) async {
       await renderShell(tester, saasOwner: false, planTier: 'free');
+      await tester.tap(find.text('Produção'));
+      await tester.pumpAndSettle();
 
       expect(find.text('Produtos'), findsOneWidget);
       expect(find.text('Orçamentos'), findsOneWidget);
@@ -70,6 +80,10 @@ void main() {
     tester,
   ) async {
     await renderShell(tester, saasOwner: false, planTier: 'pro');
+    await tester.tap(find.text('Produção'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Gestão'));
+    await tester.pumpAndSettle();
 
     expect(find.text('Pedidos'), findsOneWidget);
     expect(find.text('Financeiro'), findsOneWidget);
@@ -105,6 +119,7 @@ class _EmptyApi extends ApiClient {
     String entity, {
     String sort = '-created_date',
     int limit = 500,
+    bool forceRefresh = false,
   }) async => [];
 }
 

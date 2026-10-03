@@ -1252,63 +1252,66 @@ class _SidebarState extends State<_Sidebar> {
                 final expanded = _expandedGroups.contains(group);
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 6),
-                  child: Theme(
-                    data: Theme.of(context).copyWith(
-                      dividerColor: Colors.transparent,
-                      splashColor: Colors.transparent,
-                      highlightColor: Colors.transparent,
-                    ),
-                    child: ExpansionTile(
-                      key: ValueKey('sidebar-group-$group-$expanded'),
-                      initiallyExpanded: expanded,
-                      maintainState: true,
-                      dense: true,
-                      tilePadding: const EdgeInsets.symmetric(horizontal: 12),
-                      childrenPadding: EdgeInsets.zero,
-                      leading: Icon(_groupIcon(group), size: 18),
-                      title: Text(
-                        group,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          letterSpacing: .35,
-                          fontWeight: FontWeight.w800,
-                        ),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: Theme(
+                      data: Theme.of(context).copyWith(
+                        dividerColor: Colors.transparent,
+                        splashColor: Colors.transparent,
+                        highlightColor: Colors.transparent,
                       ),
-                      onExpansionChanged: (value) => setState(() {
-                        if (value) {
-                          _expandedGroups.add(group);
-                        } else {
-                          _expandedGroups.remove(group);
-                        }
-                      }),
-                      children: entries.map((entry) {
-                        final item = entry.item;
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 2),
-                          child: Material(
-                            color: Colors.transparent,
-                            child: ListTile(
-                              contentPadding: const EdgeInsets.only(
-                                left: 20,
-                                right: 12,
-                              ),
-                              selected: entry.index == widget.selected,
-                              leading: Icon(item.icon, size: 18),
-                              horizontalTitleGap: 12,
-                              title: Text(
-                                item.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                              onTap: () => widget.onSelect(entry.index),
-                            ),
+                      child: ExpansionTile(
+                        key: ValueKey('sidebar-group-$group-$expanded'),
+                        initiallyExpanded: expanded,
+                        maintainState: true,
+                        dense: true,
+                        tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+                        childrenPadding: EdgeInsets.zero,
+                        leading: Icon(_groupIcon(group), size: 18),
+                        title: Text(
+                          group,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            letterSpacing: .35,
+                            fontWeight: FontWeight.w800,
                           ),
-                        );
-                      }).toList(),
+                        ),
+                        onExpansionChanged: (value) => setState(() {
+                          if (value) {
+                            _expandedGroups.add(group);
+                          } else {
+                            _expandedGroups.remove(group);
+                          }
+                        }),
+                        children: entries.map((entry) {
+                          final item = entry.item;
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 2),
+                            child: Material(
+                              color: Colors.transparent,
+                              child: ListTile(
+                                contentPadding: const EdgeInsets.only(
+                                  left: 20,
+                                  right: 12,
+                                ),
+                                selected: entry.index == widget.selected,
+                                leading: Icon(item.icon, size: 18),
+                                horizontalTitleGap: 12,
+                                title: Text(
+                                  item.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                                onTap: () => widget.onSelect(entry.index),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
                     ),
                   ),
                 );

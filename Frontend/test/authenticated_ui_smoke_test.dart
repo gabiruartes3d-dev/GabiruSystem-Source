@@ -80,6 +80,7 @@ class _FakeApi extends ApiClient {
     String entity, {
     String sort = '-created_date',
     int limit = 500,
+    bool forceRefresh = false,
   }) async =>
       data[entity]?.map((item) => Map<String, dynamic>.from(item)).toList() ??
       [];
@@ -284,7 +285,7 @@ void main() {
     expect(_label('Valor Total'), findsWidgets);
     expect(_label('Data de Vencimento'), findsWidgets);
     expect(_label('Cliente devedor (opcional)'), findsWidgets);
-    expect(find.text('Parcelar'), findsOneWidget);
+    expect(find.text('Conta parcelada'), findsOneWidget);
     expect(_label('Observações (Opcional)'), findsWidgets);
   });
 

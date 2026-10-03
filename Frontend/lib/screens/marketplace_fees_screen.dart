@@ -25,23 +25,25 @@ class MarketplaceFeesScreen extends StatefulWidget {
   );
 
   /// Abre a gestão de taxas no mesmo padrão de modal usado no cadastro.
-  static Future<void> showManager(BuildContext context, {required ApiClient api}) =>
-      showDialog<void>(
-        context: context,
-        builder: (dialogContext) => Dialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-          clipBehavior: Clip.antiAlias,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          child: SizedBox(
-            width: 1000,
-            height: 700,
-            child: MarketplaceFeesScreen(
-              api: api,
-              onClose: () => Navigator.of(dialogContext).pop(),
-            ),
-          ),
+  static Future<void> showManager(
+    BuildContext context, {
+    required ApiClient api,
+  }) => showDialog<void>(
+    context: context,
+    builder: (dialogContext) => Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: SizedBox(
+        width: 1000,
+        height: 700,
+        child: MarketplaceFeesScreen(
+          api: api,
+          onClose: () => Navigator.of(dialogContext).pop(),
         ),
-      );
+      ),
+    ),
+  );
 
   @override
   State<MarketplaceFeesScreen> createState() => _MarketplaceFeesScreenState();
@@ -67,11 +69,12 @@ class _MarketplaceFeesScreenState extends State<MarketplaceFeesScreen> {
     } catch (error) {
       if (mounted) showError(context, error);
     } finally {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _loading = false;
           _hasLoaded = true;
         });
+      }
     }
   }
 
@@ -402,7 +405,8 @@ class _FeeDialogState extends State<_FeeDialog> {
     final item = widget.initial ?? const <String, dynamic>{};
     _percentage.text = item['percentage']?.toString() ?? '0';
     _fixed.text = item['fixed_value']?.toString() ?? '0';
-    final savedMarketplace = item['marketplace']?.toString().trim().isNotEmpty == true
+    final savedMarketplace =
+        item['marketplace']?.toString().trim().isNotEmpty == true
         ? item['marketplace'].toString().trim()
         : 'Mercado Livre';
     _marketplaceSelection = _marketplaces.contains(savedMarketplace)
@@ -534,14 +538,12 @@ class _FeeDialogState extends State<_FeeDialog> {
             isExpanded: true,
             initialValue: _marketplaceSelection,
             items: _marketplaces
-                    .map(
-                      (value) =>
-                          DropdownMenuItem(value: value, child: Text(value)),
-                    )
-                    .toList(),
-            onChanged: (value) => setState(
-              () => _marketplaceSelection = value ?? 'Outro',
-            ),
+                .map(
+                  (value) => DropdownMenuItem(value: value, child: Text(value)),
+                )
+                .toList(),
+            onChanged: (value) =>
+                setState(() => _marketplaceSelection = value ?? 'Outro'),
           ),
         ),
         if (_marketplaceSelection == 'Outro') ...[

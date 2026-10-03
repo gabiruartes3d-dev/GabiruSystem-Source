@@ -32,6 +32,22 @@ class _AppVersionAdminPanelState extends State<AppVersionAdminPanel> {
     super.initState();
     _code.text = '${widget.currentVersionCode + 1}';
     _minimum.text = '${widget.currentVersionCode}';
+    _loadCurrentVersionCode();
+  }
+
+  Future<void> _loadCurrentVersionCode() async {
+    try {
+      final response = await widget.api.request('/api/app/version');
+      if (response is! Map || !mounted) return;
+      final current = int.tryParse('${response['versionCode']}');
+      if (current == null || current < 0) return;
+      setState(() {
+        _code.text = '${current + 1}';
+        _minimum.text = '$current';
+      });
+    } catch (_) {
+      // Keep the editable fallback values if the current catalog is unavailable.
+    }
   }
 
   @override

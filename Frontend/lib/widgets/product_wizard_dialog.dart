@@ -524,7 +524,11 @@ class _ProductWizardDialogState extends State<ProductWizardDialog> {
         'supply_name': supply['name'],
         'quantity': quantity,
         'unit': productMaterialUnit(sourceUnit),
-        'cost_per_unit': round2(unitCost),
+        // Quantidade armazenada em g/ml exige custo correspondente a g/ml,
+        // não ao kg/L de compra. O servidor usa a mesma convenção ao atualizar.
+        'cost_per_unit': sourceUnit == 'kg' || sourceUnit == 'L'
+            ? unitCost / 1000
+            : unitCost,
         'total_cost': totalCost,
       });
       _supplyId = '';

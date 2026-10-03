@@ -224,93 +224,98 @@ class _EnergySettingsPanelState extends State<EnergySettingsPanel> {
               value: _automatic,
               onChanged: (v) => setState(() => _automatic = v),
             ),
-            TextField(
-              controller: _cnpj,
-              decoration: const InputDecoration(
-                labelText: 'CNPJ da distribuidora',
-                helperText:
-                    'A ANEEL publica tarifas por distribuidora; cidade/UF servem como identificação.',
+            if (_automatic) ...[
+              const Text('Distribuidora e enquadramento ANEEL'),
+              TextField(
+                controller: _cnpj,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'CNPJ da distribuidora',
+                  helperText:
+                      'Usado apenas quando você consultar ou importar a tarifa oficial.',
+                ),
               ),
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _state,
-                    decoration: const InputDecoration(labelText: 'Estado (UF)'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextField(
-                    controller: _city,
-                    decoration: const InputDecoration(labelText: 'Município'),
-                  ),
-                ),
-              ],
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _group,
-                    decoration: const InputDecoration(
-                      labelText: 'Subgrupo tarifário (ex.: B1)',
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _state,
+                      decoration: const InputDecoration(
+                        labelText: 'Estado (UF)',
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextField(
-                    controller: _consumerClass,
-                    decoration: const InputDecoration(
-                      labelText: 'Classe (ex.: RESIDENCIAL)',
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: _city,
+                      decoration: const InputDecoration(labelText: 'Município'),
                     ),
                   ),
-                ),
-              ],
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _subclass,
-                    decoration: const InputDecoration(
-                      labelText: 'Subclasse (ex.: RESIDENCIAL)',
+                ],
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _group,
+                      decoration: const InputDecoration(
+                        labelText: 'Grupo tarifário (ex.: B1)',
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextField(
-                    controller: _modality,
-                    decoration: const InputDecoration(
-                      labelText: 'Modalidade (ex.: CONVENCIONAL)',
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: _consumerClass,
+                      decoration: const InputDecoration(
+                        labelText: 'Classe de consumo',
+                      ),
                     ),
                   ),
-                ),
-              ],
-            ),
-            if (!_automatic)
+                ],
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _subclass,
+                      decoration: const InputDecoration(labelText: 'Subclasse'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: _modality,
+                      decoration: const InputDecoration(
+                        labelText: 'Modalidade',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ] else
               TextField(
                 controller: _manual,
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
                 decoration: const InputDecoration(
-                  labelText: 'Tarifa manual (R\$/kWh)',
+                  labelText: 'Sua tarifa de energia (R\$/kWh)',
+                  helperText:
+                      'Informe o valor total cobrado por kWh na sua conta.',
                 ),
               ),
             const SizedBox(height: 8),
-            if (tariff != null)
+            if (_automatic && tariff != null)
               Text(
                 '${tariff['distributor']} • ${tariff['tariffGroup']} / ${tariff['class']} / ${tariff['subclass']} • R\$ ${tariff['totalPerKwh']}/kWh\nVigência ${tariff['validFrom']} a ${tariff['validUntil'] ?? '—'} • ${tariff['source']}\nImportada ${tariff['importedAt'] ?? '—'}',
               ),
-            if (tariff == null)
+            if (_automatic && tariff == null)
               const Text(
                 'Nenhuma tarifa oficial foi selecionada. Atualize a tarifa ou use um valor manual.',
               ),
-            if (admin)
+            if (_automatic && admin)
               OutlinedButton.icon(
                 onPressed: _busy ? null : () => _refreshTariff(import: true),
                 icon: const Icon(Icons.sync),
@@ -320,7 +325,7 @@ class _EnergySettingsPanelState extends State<EnergySettingsPanel> {
                       : 'Atualizar/importar tarifas oficiais',
                 ),
               ),
-            if (!admin)
+            if (_automatic && !admin)
               OutlinedButton.icon(
                 onPressed: _busy ? null : () => _refreshTariff(import: false),
                 icon: const Icon(Icons.search),

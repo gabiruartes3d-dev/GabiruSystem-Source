@@ -527,7 +527,7 @@ class ApiClient extends ChangeNotifier {
           DateTime.now().add(_entityListCacheDuration),
         );
       }
-      return _mergeRemoteList(entity, remote, cached, sort, limit);
+      return await _mergeRemoteList(entity, remote, cached, sort, limit);
     } catch (error) {
       if (cached.isEmpty || !_isRetryable(error)) rethrow;
       _markOfflineError(error);

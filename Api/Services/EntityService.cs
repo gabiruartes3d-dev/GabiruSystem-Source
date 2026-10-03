@@ -222,9 +222,109 @@ public sealed class EntityService(MongoDbContext db, PlanPolicyService planPolic
         record.Version++;
         record.ClientMutationId = input["_client_mutation_id"]?.ToString() ?? record.ClientMutationId;
         await db.EntityRecords.ReplaceOneAsync(x => x.Id == record.Id, record, cancellationToken: cancellationToken);
+        if (entityName == "Supply" && patch.ContainsKey("cost_per_unit"))
+        {
+            await RepriceProductsForSupplyAsync(record, data, cancellationToken);
+        }
         await WriteAuditAsync(record, "update", user, patch, cancellationToken);
         return ToResponse(record);
     }
+
+    private async Task RepriceProductsForSupplyAsync(
+        EntityRecord supplyRecord,
+        JsonObject supply,
+        CancellationToken cancellationToken)
+    {
+        if (supplyRecord.CompanyId is null) return;
+
+        var sourceUnit = supply["unit"]?.ToString() ?? "un";
+        var productUnit = sourceUnit switch { "kg" => "g", "L" => "ml", _ => sourceUnit };
+        var rawCost = ReadDecimal(supply["cost_per_unit"]);
+        var unitCost = sourceUnit is "kg" or "L" ? rawCost / 1000m : rawCost;
+        var products = await db.EntityRecords.Find(x =>
+                x.EntityName == "Product" && x.CompanyId == supplyRecord.CompanyId && x.DeletedAt == null)
+            .ToListAsync(cancellationToken);
+        var changed = new List<WriteModel<EntityRecord>>();
+
+        foreach (var productRecord in products)
+        {
+            var product = ParseData(productRecord);
+            var unitMaterialsChanged = RepriceMaterialArray(
+                product["materials"] as JsonArray, supplyRecord.Id, productUnit, unitCost);
+            var batchMaterialsChanged = RepriceMaterialArray(
+                product["batch_materials"] as JsonArray, supplyRecord.Id, productUnit, unitCost);
+            if (!unitMaterialsChanged && !batchMaterialsChanged) continue;
+
+            if (unitMaterialsChanged)
+            {
+                var newMaterialTotal = SumMaterialCosts(product["materials"] as JsonArray);
+                var oldMaterialTotal = ReadDecimal(product["total_material_cost"]);
+                product["total_material_cost"] = Round2(newMaterialTotal);
+                product["total_production_cost"] = Round2(
+                    Math.Max(0m, ReadDecimal(product["total_production_cost"]) - oldMaterialTotal) + newMaterialTotal);
+                product["suggested_price"] = Round2(
+                    ReadDecimal(product["total_production_cost"]) * (1m + ReadDecimal(product["margin_percent"]) / 100m));
+            }
+
+            if (batchMaterialsChanged)
+            {
+                var newBatchMaterialTotal = SumMaterialCosts(product["batch_materials"] as JsonArray);
+                var oldBatchMaterialTotal = ReadDecimal(product["batch_total_material_cost"]);
+                product["batch_total_material_cost"] = Round2(newBatchMaterialTotal);
+                product["batch_total_production_cost"] = Round2(
+                    Math.Max(0m, ReadDecimal(product["batch_total_production_cost"]) - oldBatchMaterialTotal) + newBatchMaterialTotal);
+                product["batch_suggested_price"] = Round2(
+                    ReadDecimal(product["batch_total_production_cost"]) * (1m + ReadDecimal(product["margin_percent"]) / 100m));
+            }
+
+            productRecord.DataJson = product.ToJsonString();
+            productRecord.UpdatedDate = DateTime.UtcNow;
+            productRecord.Version++;
+            changed.Add(new ReplaceOneModel<EntityRecord>(
+                Builders<EntityRecord>.Filter.Eq(x => x.Id, productRecord.Id), productRecord));
+        }
+
+        if (changed.Count > 0)
+            await db.EntityRecords.BulkWriteAsync(changed, cancellationToken: cancellationToken);
+    }
+
+    private static bool RepriceMaterialArray(
+        JsonArray? materials,
+        string supplyId,
+        string productUnit,
+        decimal costPerProductUnit)
+    {
+        if (materials is null) return false;
+        var changed = false;
+        foreach (var node in materials)
+        {
+            if (node is not JsonObject material || material["supply_id"]?.ToString() != supplyId) continue;
+            if (material["unit"]?.ToString() != productUnit) continue;
+            var total = Round2(ReadDecimal(material["quantity"]) * costPerProductUnit);
+            material["cost_per_unit"] = costPerProductUnit;
+            material["total_cost"] = total;
+            changed = true;
+        }
+        return changed;
+    }
+
+    private static decimal SumMaterialCosts(JsonArray? materials) =>
+        materials?.OfType<JsonObject>().Sum(x => ReadDecimal(x["total_cost"])) ?? 0m;
+
+    private static decimal ReadDecimal(JsonNode? node)
+    {
+        if (node is JsonValue value)
+        {
+            if (value.TryGetValue<decimal>(out var decimalValue)) return decimalValue;
+            if (value.TryGetValue<double>(out var doubleValue)) return Convert.ToDecimal(doubleValue);
+            if (value.TryGetValue<long>(out var longValue)) return longValue;
+        }
+        return decimal.TryParse(node?.ToString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed)
+            ? parsed
+            : 0m;
+    }
+
+    private static decimal Round2(decimal value) => Math.Round(value, 2, MidpointRounding.AwayFromZero);
 
     public async Task<bool> DeleteAsync(string entityName, string id, AppUser user, CancellationToken cancellationToken)
     {
